@@ -1,0 +1,206 @@
+# Google Voice and Meet: the Google provider for the phone module (SPEC §11).
+id: phone-google
+name: Google Voice and Meet
+version: "1.0.0"
+author: Chariton Media
+homepage: https://github.com/CharitonMedia/togavsu-phone-google
+license: Same as Togavsu
+price: Free
+container:
+  image: ghcr.io/charitonmedia/togavsu-phone-google
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  port: 8080
+  events: /events
+permissions:
+  - scope: contracts:provide
+    reason: Serve phone.provider.v1 and meetings.provider.v1 to the phone module.
+  - scope: settings:read
+    reason: Read runtime Google sign-in and capture settings.
+  - scope: webhooks:authorization
+    reason: Verify Google Pub/Sub push identity from its signed Authorization header.
+provides:
+  - contract: phone.provider.v1
+    many: true
+    operations:
+      - name: softphone
+        path: /contracts/phone/softphone
+      - name: place_call
+        path: /contracts/phone/place_call
+      - name: staff_mapping
+        path: /contracts/phone/staff_mapping
+      - name: artifact
+        path: /contracts/phone/artifact
+      - name: transcript
+        path: /contracts/phone/transcript
+      - name: backfill
+        path: /contracts/phone/backfill
+  - contract: meetings.provider.v1
+    many: true
+    operations:
+      - name: create_meeting_link
+        path: /contracts/meetings/create_meeting_link
+      - name: staff_mapping
+        path: /contracts/meetings/staff_mapping
+      - name: artifact
+        path: /contracts/meetings/artifact
+      - name: transcript
+        path: /contracts/meetings/transcript
+      - name: summary
+        path: /contracts/meetings/summary
+inbound_webhooks:
+  - id: workspace-events
+    path: /hooks/workspace-events
+    forward_authorization: true
+tabs:
+  - id: setup
+    title: Google setup
+    placement: home
+    path: /setup
+  - id: health
+    title: Google health
+    placement: home
+    path: /health
+sidebar:
+  - id: setup
+    title: Google Voice and Meet
+    path: /setup
+    section: communications
+    icon: message
+    order: 320
+help:
+  heading: Google Voice and Meet
+  pages:
+    - id: overview
+      title: Google Voice and Meet
+      keywords: [google, meet, voice, phone, meeting]
+      covers: [/modules/phone-google/tabs/setup, /modules/phone-google/tabs/health]
+      body: |
+        Connects Google Meet and Google Voice to the phone module.
+
+        **Sign-in:** a service account with domain-wide delegation, or OAuth for the firm
+        admin, entered on **Google setup**. Scopes the firm grants are listed there.
+
+        **Meet:** create meeting link adds Meet conference data to the booking's Google
+        Calendar entry and returns the join address. Conference records, participants,
+        recordings and transcripts come from the Meet REST API; new-record notices come
+        from the Workspace Events API. Each becomes a meetings.provider.v1 event.
+
+        **Voice:** when the firm's Google edition exposes Voice log events on the Admin
+        Reports API (`applicationName=voice`), those become call.completed and
+        voicemail.ready events. Click-to-call opens Google Voice with the number. There
+        is no embedded softphone — Google offers none to third parties. If Voice log
+        events are not available, Voice in 1.0.0 is click-to-call only and the health
+        tab says so.
+
+        Configure a Pub/Sub pull subscription on the Workspace Events topic and grant
+        the Google identity Pub/Sub Subscriber access. Capture pulls and stores messages
+        before acknowledging them, then retries imports from storage. Push delivery verifies
+        the Google OIDC identity forwarded by the declared core hook. Approve the
+        webhooks:authorization permission and configure its audience and service account.
+
+        Recording downloads require the core's response byte limit and read Drive size
+        metadata before downloading. Base64 expansion and the response envelope count
+        toward that limit: oversized recordings return too_large without downloading;
+        an unreadable limit returns unavailable. Contract events target the linked
+        phone_consumer_id module setting (default phone).
+        Meet does not expose an ad hoc organizer: unbooked meetings use an unknown host
+        and meeting type other. Booked meetings use the saved host and topic.
+
+        Every screen action is also a JSON endpoint under `/m/phone-google/api/`,
+        described at `/m/phone-google/api/openapi.json`.
+    - id: agents
+      title: Agent endpoints
+      keywords: [api, agent, openapi]
+      covers: [/modules/phone-google/tabs/setup]
+      body: |
+        Agents use a context token from `POST /api/v1/modules/phone-google/context-tokens`
+        and call the JSON endpoints under `/m/phone-google/api/`. OpenAPI is at
+        `/m/phone-google/api/openapi.json`.
+        GET /api/health reports capture availability; GET /api/click-to-call?to=E164
+        opens Voice. Admins use POST /api/voice/sync, POST /api/meetings/ingest
+        with conference_id, and POST /api/subscription to create or renew the Meet
+        subscriptions. Configure the Pub/Sub topic, JSON target list and pull subscription
+        in module settings; OIDC audience and service account apply only to push ingress. Every endpoint requires a context token;
+        setup, health, capture and subscription actions require admin. Subscription creation
+        returns validation_failed with "Meet subscription settings are incomplete" when
+        the topic or targets are blank; background capture stays quiet until configured.
+
+settings:
+  - key: phone_consumer_id
+    label: Linked phone consumer module id
+    type: string
+    default: "phone"
+  - key: auth_mode
+    label: Google sign-in mode
+    type: enum
+    default: "service_account"
+    options: ["service_account", "oauth"]
+  - key: impersonate_user
+    label: Workspace user to impersonate (domain-wide delegation)
+    type: string
+    default: ""
+  - key: calendar_id
+    label: Google Calendar id for Meet conference data
+    type: string
+    default: "primary"
+  - key: service_account_json
+    label: Service account JSON key
+    type: string
+    secret: true
+    default: ""
+  - key: oauth_client_id
+    label: OAuth client id
+    type: string
+    secret: true
+    default: ""
+  - key: oauth_client_secret
+    label: OAuth client secret
+    type: string
+    secret: true
+    default: ""
+  - key: oauth_refresh_token
+    label: OAuth refresh token
+    type: string
+    secret: true
+    default: ""
+  - key: workspace_events_channel_token
+    label: Workspace Events channel verification token
+    type: string
+    secret: true
+    default: ""
+  - key: default_meeting_minutes
+    label: Default meeting duration in minutes
+    type: int
+    default: "30"
+  - key: voice_sync_interval_seconds
+    label: Voice sync and retry interval in seconds
+    type: int
+    default: "60"
+  - key: workspace_events_topic
+    label: Pub/Sub topic (projects/project/topics/topic)
+    type: string
+    default: ""
+  - key: workspace_events_targets
+    label: Meet target resources as a JSON list (spaces or Cloud Identity users)
+    type: string
+    default: "[]"
+  - key: workspace_events_pull_subscription
+    label: Pub/Sub pull subscription (projects/project/subscriptions/subscription)
+    type: string
+    default: ""
+  - key: voice_sync_lookback_seconds
+    label: Voice audit overlap in seconds for late activities
+    type: int
+    default: "3600"
+  - key: dismissed_push_retention_days
+    label: Dismissed Workspace push retention in days
+    type: int
+    default: "7"
+  - key: workspace_events_audience
+    label: Pub/Sub OIDC audience
+    type: string
+    default: ""
+  - key: workspace_events_service_account_email
+    label: Pub/Sub push service account email
+    type: string
+    default: ""

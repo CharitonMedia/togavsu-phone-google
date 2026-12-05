@@ -1,0 +1,15 @@
+{{define "health"}}
+<section class="pg">
+  <h1>Google health</h1>
+  {{if .VoiceCaptureAvailable}}
+  <p>Voice capture is available: Admin Reports Voice log events are imported as calls.</p>
+  {{else}}
+  <p>Voice capture isn't available. Click-to-call still opens Google Voice with the number.</p>
+  {{end}}
+  <p>Failed event deliveries: {{.FailedEvents}}</p>
+  <p>Skipped Voice imports: {{.SkippedVoiceImports}}</p>
+  <p>Last Voice sync: {{.LastVoiceSync}}</p>
+  <p>Last Meet event: {{.LastMeetEvent}}</p>
+  {{if .LastError}}<p class="err">Last error: {{.LastError}}</p>{{end}}
+</section>
+{{end}}

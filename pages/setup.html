@@ -1,0 +1,20 @@
+{{define "setup"}}
+<section class="pg">
+  <h1>Google Voice and Meet</h1>
+  <p>Sign in with a service account (domain-wide delegation) or OAuth for the firm admin. Scopes are listed below.</p>
+  <h2>Scopes</h2>
+  <ul>
+    {{range .Scopes}}<li>{{.}}</li>{{end}}
+  </ul>
+  <p>Auth mode: <strong>{{.AuthMode}}</strong>. Calendar: <strong>{{.CalendarID}}</strong>.</p>
+  <p><a href="{{.ClickToCallExample}}">Click-to-call example</a> opens Google Voice with a number. There is no embedded softphone.</p>
+<p>Admins create or renew the Meet subscription with POST /m/phone-google/api/subscription. Configure the Pub/Sub topic, JSON list of target resources and pull subscription in module settings. Grant the Google identity Pub/Sub Subscriber access. Each target gets its own subscription. OIDC audience and service account settings apply to push ingress.</p>
+<p>Workspace capture uses authenticated Pub/Sub pull and acknowledges only stored messages. Push delivery verifies the Google OIDC identity forwarded by the core. Voice capture is automatically detected; unavailable editions remain click-to-call only.</p>
+<p>Recording downloads check Drive file size against the core’s response byte limit before fetching bytes. Oversized recordings return too_large; an unreadable limit returns unavailable.</p>
+<form method="post" action="{{.SubscriptionAction}}">
+ <input type="hidden" name="csrf" value="{{.CSRF}}">
+ <button type="submit">Create or renew Meet subscription</button>
+ </form>
+<p>Booked meetings use the saved host and topic. Meet does not expose an ad hoc space organizer; those events leave host unknown.</p>
+</section>
+{{end}}

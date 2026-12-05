@@ -1,0 +1,5 @@
+# Provider-specific Google OIDC verification remains in google_webhook.go: the kit's
+# webhook HMAC helpers do not verify Google's issuer, audience or RS256 certificates.
+# CORE-07 Authorization forwarding and CORE-31/CORE-36 contract byte-limit reads
+# are supported by core 2d and exercised through the real core; no runtime holds remain.
+pending: []
