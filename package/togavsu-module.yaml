@@ -11,6 +11,27 @@ container:
   digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   port: 8080
   events: /events
+network:
+  - host: oauth2.googleapis.com
+    port: 443
+    reason: Get Google sign-in tokens.
+  - host: www.googleapis.com
+    port: 443
+    reason: Use Calendar and Drive and verify Google push signatures.
+  - host: meet.googleapis.com
+    port: 443
+    reason: Read Meet conferences, recordings and transcripts.
+  - host: admin.googleapis.com
+    port: 443
+    reason: Read Workspace users and Google Voice activity.
+  - host: workspaceevents.googleapis.com
+    port: 443
+    reason: Create and renew optional Meet event subscriptions.
+    required: false
+  - host: pubsub.googleapis.com
+    port: 443
+    reason: Pull and acknowledge optional Workspace event messages.
+    required: false
 permissions:
   - scope: contracts:provide
     reason: Serve phone.provider.v1 and meetings.provider.v1 to the phone module.

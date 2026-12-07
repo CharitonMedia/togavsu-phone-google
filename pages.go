@@ -29,12 +29,6 @@ func parseTemplates() (*template.Template, error) {
 
 func (s *Server) pageSetup(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	csrf, err := modulekit.IssuePublicCSRF()
-	if err != nil {
-		http.Error(w, "Setup could not be rendered", http.StatusInternalServerError)
-		return
-	}
-	http.SetCookie(w, &http.Cookie{Name: modulekit.PublicCSRFCookie, Value: csrf, Path: Prefix, SameSite: http.SameSiteStrictMode, HttpOnly: true, Secure: r.TLS != nil})
 	token := r.Header.Get("X-Togavsu-Context-Token")
 	if token == "" {
 		token = r.URL.Query().Get("context")
@@ -42,7 +36,7 @@ func (s *Server) pageSetup(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{
 		"Title":              "Google setup",
 		"SubscriptionAction": Prefix + "/setup/subscription?" + url.Values{"context": {token}}.Encode(),
-		"CSRF":               csrf,
+		"CSRF":               r.Header.Get(modulekit.FrameSessionCSRFHeader),
 		"Scopes":             strings.Fields(GoogleScopes),
 		"AuthMode":           s.setting(ctx, "auth_mode"),
 		"CalendarID":         s.setting(ctx, "calendar_id"),
