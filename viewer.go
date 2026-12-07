@@ -3,8 +3,6 @@ package phonegoogle
 import (
 	"net/http"
 	"strings"
-
-	"github.com/CharitonMedia/togavsu/pkg/modulekit"
 )
 
 func (s *Server) authorize(path string, next http.HandlerFunc) http.HandlerFunc {
@@ -38,14 +36,9 @@ func (s *Server) authorize(path string, next http.HandlerFunc) http.HandlerFunc 
 				return
 			}
 		}
-		isForm := strings.HasPrefix(path, "/setup/") || strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") || strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data")
-		if r.Method == http.MethodPost && isForm {
-			cookie, err := r.Cookie(modulekit.PublicCSRFCookie)
-			if err != nil || modulekit.CheckPublicCSRF(cookie.Value, r.FormValue("csrf")) != nil {
-				http.Error(w, "CSRF check failed", http.StatusForbidden)
-				return
-			}
-		}
+		// The core validates session-bound frame CSRF before proxying writes.
+		// It strips cookies in both directions; the verified viewer context above
+		// authenticates the module request, including cookie-free opaque frames.
 		next(w, r)
 	}
 }

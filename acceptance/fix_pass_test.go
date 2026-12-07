@@ -6,8 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -137,13 +140,9 @@ func TestViewerAuthorizationAndClickToCallValidation(t *testing.T) {
 		}
 	}
 	tok := k.ContextFor(coretest.Admin, phonegoogle.ID, "")
-	req := httptest.NewRequest("POST", "/api/subscription", strings.NewReader("csrf=bad"))
-	req.Header.Set("X-Togavsu-Context-Token", tok)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	k.handler.ServeHTTP(rec, req)
-	if rec.Code != 403 {
-		t.Fatalf("missing CSRF: %d", rec.Code)
+	refused := k.Admin.Do("POST", phonegoogle.Prefix+"/api/subscription", url.Values{"csrf": {"bad"}}, "X-Togavsu-Context-Token", tok, "X-CSRF-Token", "")
+	if refused.Code != http.StatusForbidden || refused.JSON["code"] != "csrf_required" {
+		t.Fatalf("missing CSRF: %d %s", refused.Code, refused.Body)
 	}
 }
 func TestContractSignatureReplayRaceAndRetry(t *testing.T) {
@@ -536,41 +535,36 @@ func TestSetupSubscriptionFormCSRF(t *testing.T) {
 	k.setSetting("workspace_events_topic", "projects/synthetic/topics/meet")
 	k.setSetting("workspace_events_targets", `["//meet.googleapis.com/spaces/synthetic"]`)
 	token := k.ContextFor(coretest.Admin, phonegoogle.ID, "")
-	req := httptest.NewRequest("GET", "/setup", nil)
-	req.Header.Set("X-Togavsu-Context-Token", token)
-	page := httptest.NewRecorder()
-	k.handler.ServeHTTP(page, req)
+	page := k.Admin.Do("GET", phonegoogle.Prefix+"/setup", nil, "X-Togavsu-Context-Token", token)
 	if page.Code != http.StatusOK {
-		t.Fatalf("setup: %d", page.Code)
+		t.Fatalf("setup: %d %s", page.Code, page.Body)
 	}
-	var cookie *http.Cookie
-	for _, c := range page.Result().Cookies() {
-		if c.Name == modulekit.PublicCSRFCookie {
-			cookie = c
-		}
+	match := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page.Body)
+	if len(match) != 2 || !strings.Contains(page.Body, "Create or renew Meet subscription") {
+		t.Fatal("setup form or frame CSRF token missing")
 	}
-	if cookie == nil || !strings.Contains(page.Body.String(), "Create or renew Meet subscription") {
-		t.Fatal("setup form or CSRF cookie missing")
+	csrf := html.UnescapeString(match[1])
+	if csrf == k.Admin.CSRF {
+		t.Fatal("setup exposed the core session CSRF token")
 	}
+	path := phonegoogle.Prefix + "/setup/subscription?" + url.Values{"context": {token}}.Encode()
 	for _, contentType := range []string{"", "text/plain", "multipart/form-data; boundary=synthetic"} {
-		bad := httptest.NewRequest("POST", "/setup/subscription?context="+token, strings.NewReader("csrf=bad"))
-		bad.Header.Set("Content-Type", contentType)
-		bad.AddCookie(cookie)
-		denied := httptest.NewRecorder()
-		k.handler.ServeHTTP(denied, bad)
+		denied := k.Admin.Raw("POST", path, []byte("csrf=bad"), "Content-Type", contentType, "X-CSRF-Token", "")
 		if denied.Code != http.StatusForbidden {
 			t.Fatalf("form bypass with content type %q: %d", contentType, denied.Code)
 		}
 	}
-	form := httptest.NewRequest("POST", "/setup/subscription?context="+token, strings.NewReader("csrf="+cookie.Value))
-	form.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	form.AddCookie(cookie)
-	result := httptest.NewRecorder()
-	k.handler.ServeHTTP(result, form)
-	if result.Code != http.StatusOK {
-		t.Fatalf("form: %d %s", result.Code, result.Body.String())
+	for _, bad := range []string{"", "bad", k.Admin.CSRF} {
+		denied := k.Admin.Do("POST", path, url.Values{"csrf": {bad}}, "X-CSRF-Token", "")
+		if denied.Code != http.StatusForbidden || denied.JSON["code"] != "csrf_required" {
+			t.Fatalf("invalid frame CSRF accepted: %d %s", denied.Code, denied.Body)
+		}
 	}
-	mustOK(t, result.Body.String())
+	result := k.Admin.Do("POST", path, url.Values{"csrf": {csrf}}, "X-CSRF-Token", "")
+	if result.Code != http.StatusOK {
+		t.Fatalf("form: %d %s", result.Code, result.Body)
+	}
+	mustOK(t, result.Body)
 }
 
 func TestFakeRejectsUnissuedBearer(t *testing.T) {
