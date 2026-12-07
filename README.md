@@ -1,5 +1,7 @@
 # Togavsu Google Voice and Meet
 
+This module connects to the Togavsu core and, through HTTPS_PROXY, oauth2.googleapis.com, www.googleapis.com, meet.googleapis.com and admin.googleapis.com, plus workspaceevents.googleapis.com for optional Meet subscriptions and pubsub.googleapis.com for optional event pulling; click-to-call opens voice.google.com in your browser.
+
 A Togavsu marketplace module (`phone-google`). Connects Google Meet and Google Voice to the phone module through `meetings.provider.v1` and `phone.provider.v1`.
 
 The spec is [docs/SPEC.md](docs/SPEC.md), from section 11 of the Togavsu modules PRD, batch 2. Build rules are in [AGENTS.md](AGENTS.md).
