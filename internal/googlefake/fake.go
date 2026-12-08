@@ -161,8 +161,11 @@ func New() *Server {
 		events:        map[string]CalendarEvent{},
 		conferences:   map[string]Conference{},
 		artifacts:     map[string][]byte{},
+		// Three users so the Directory list pages (pageSize is two).
 		users: []DirectoryUser{
 			{ID: "g-user-jordan", Email: "jordan.testwell@example.com", Name: "Jordan Testwell"},
+			{ID: "g-user-avery", Email: "avery.sample@example.com", Name: "Avery Sample"},
+			{ID: "g-user-riley", Email: "riley.placeholder@example.com", Name: "Riley Placeholder"},
 		},
 	}
 	key, err := rsa.GenerateKey(rand.Reader, rsaBits)
@@ -468,7 +471,7 @@ func (s *Server) listVoice(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, map[string]any{
 			"id":    map[string]string{"uniqueQualifier": v.ID, "time": v.Time, "applicationName": "voice", "customerId": "synthetic"},
-			"actor": map[string]any{"email": v.Actor},
+			"actor": map[string]any{"email": v.Actor, "profileId": s.profileID(v.Actor)},
 			"events": []map[string]any{{
 				"name": v.EventName,
 				"type": "call",
@@ -483,6 +486,16 @@ func (s *Server) listVoice(w http.ResponseWriter, r *http.Request) {
 	s.writePage(w, r, "items", items)
 }
 
+// profileID is the Directory id Reports puts on an actor; callers hold s.mu.
+func (s *Server) profileID(email string) string {
+	for _, u := range s.users {
+		if u.Email == email {
+			return u.ID
+		}
+	}
+	return ""
+}
+
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -494,7 +507,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 			"name":         map[string]any{"fullName": u.Name},
 		})
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"users": users})
+	s.writePage(w, r, "users", users)
 }
 
 func (s *Server) getArtifact(w http.ResponseWriter, r *http.Request) {
@@ -556,7 +569,14 @@ func (s *Server) collection(w http.ResponseWriter, r *http.Request) {
 			if leave == "" {
 				leave = c.EndTime
 			}
-			items = append(items, map[string]any{"name": parent + "/participants/" + p.Name, "signedinUser": map[string]string{"user": p.User, "displayName": p.DisplayName}, "earliestStartTime": join, "latestEndTime": leave})
+			item := map[string]any{"name": parent + "/participants/" + p.Name, "earliestStartTime": join, "latestEndTime": leave}
+			// Meet names a signed-in user users/{id}, the Directory id; guests are anonymous.
+			if p.User != "" {
+				item["signedinUser"] = map[string]string{"user": "users/" + p.User, "displayName": p.DisplayName}
+			} else {
+				item["anonymousUser"] = map[string]string{"displayName": p.DisplayName}
+			}
+			items = append(items, item)
 		}
 	case "transcripts":
 		if c.Transcript != "" {

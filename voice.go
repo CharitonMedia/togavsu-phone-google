@@ -106,14 +106,14 @@ func (s *Server) importVoiceRange(ctx context.Context, backfilled bool, from, to
 				if mapping.direction == "inbound" {
 					external = params["call_source"]
 				}
-				data := map[string]any{"provider": ID, "source_event": event.Name, "provider_call_id": key, "provider_call_log_id": key, "provider_user_id": item.Actor.Email, "external_number_raw": external, "external_name": nil, "started_at": item.ID.Time, "ended_at": nil, "direction": mapping.direction, "result": mapping.result, "duration_seconds": duration / int64(thousand()), "has_voicemail": mapping.voicemail, "backfilled": backfilled}
+				data := map[string]any{"provider": ID, "source_event": event.Name, "provider_call_id": key, "provider_call_log_id": key, "provider_user_id": item.Actor.ProfileID, "external_number_raw": external, "external_name": nil, "started_at": item.ID.Time, "ended_at": nil, "direction": mapping.direction, "result": mapping.result, "duration_seconds": duration / int64(thousand()), "has_voicemail": mapping.voicemail, "backfilled": backfilled}
 				eventKey := fmt.Sprintf("voice:%s:%d", key, i)
 				if err = s.enqueue(ctx, tx, eventKey+":call", "phone.provider.v1", "call.completed", data); err != nil {
 					tx.Rollback()
 					return n, err
 				}
 				if mapping.voicemail {
-					vm := map[string]any{"provider": ID, "source_event": event.Name, "provider_call_id": key, "provider_call_log_id": key, "provider_user_id": item.Actor.Email, "external_number_raw": external, "external_name": nil, "occurred_at": item.ID.Time, "duration_seconds": duration / int64(thousand()), "audio_ref": nil, "transcript_ref": nil}
+					vm := map[string]any{"provider": ID, "source_event": event.Name, "provider_call_id": key, "provider_call_log_id": key, "provider_user_id": item.Actor.ProfileID, "external_number_raw": external, "external_name": nil, "occurred_at": item.ID.Time, "duration_seconds": duration / int64(thousand()), "audio_ref": nil, "transcript_ref": nil}
 					if err = s.enqueue(ctx, tx, eventKey+":vm", "phone.provider.v1", "voicemail.ready", vm); err != nil {
 						tx.Rollback()
 						return n, err

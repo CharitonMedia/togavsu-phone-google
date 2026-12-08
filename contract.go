@@ -161,7 +161,7 @@ func (s *Server) createMeetingLink(w http.ResponseWriter, r *http.Request) {
 		}
 		googleEventID := strings.ToLower(strings.ReplaceAll(req.CalendarEventID, "-", ""))
 		_, idErr := hex.DecodeString(googleEventID)
-		_, startErr := time.Parse(time.RFC3339, req.Start)
+		start, startErr := time.Parse(time.RFC3339, req.Start)
 		if idErr != nil || len(googleEventID) != uuidHexLength || startErr != nil {
 			return nil, &contractErr{Code: "invalid_input", Message: "calendar_event_id must be a UUID and start must be RFC 3339"}
 		}
@@ -179,10 +179,10 @@ func (s *Server) createMeetingLink(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, &contractErr{Code: "unavailable", Message: "could not write Meet conference data"}
 		}
-		_, err = s.c.DB.ExecContext(ctx, `INSERT INTO meetings (provider_meeting_id, calendar_event_id, google_event_id, join_url, topic, host_provider_user_id, created_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7)
-ON CONFLICT (provider_meeting_id) DO UPDATE SET join_url = EXCLUDED.join_url, topic = EXCLUDED.topic, host_provider_user_id=EXCLUDED.host_provider_user_id`,
-			meetingID, req.CalendarEventID, googleEventID, join, req.Topic, req.HostProviderUserID, s.now())
+		_, err = s.c.DB.ExecContext(ctx, `INSERT INTO meetings (provider_meeting_id, calendar_event_id, google_event_id, join_url, topic, host_provider_user_id, created_at, scheduled_start_at)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+ON CONFLICT (provider_meeting_id) DO UPDATE SET join_url = EXCLUDED.join_url, topic = EXCLUDED.topic, host_provider_user_id=EXCLUDED.host_provider_user_id, scheduled_start_at=EXCLUDED.scheduled_start_at`,
+			meetingID, req.CalendarEventID, googleEventID, join, req.Topic, req.HostProviderUserID, s.now(), start)
 		if err != nil {
 			return nil, &contractErr{Code: "unavailable", Message: "Meeting could not be saved"}
 		}

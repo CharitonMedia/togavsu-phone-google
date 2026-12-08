@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type meetParticipant struct {
@@ -73,17 +74,42 @@ func (s *Server) ingestConferenceEvent(ctx context.Context, id, eventType string
 		return err
 	}
 	host, topic, meetingType := "", "", "other"
-	err = s.c.DB.QueryRowContext(ctx, `SELECT host_provider_user_id,topic FROM meetings WHERE provider_meeting_id=$1`, space.MeetingCode).Scan(&host, &topic)
+	var scheduled sql.NullTime
+	err = s.c.DB.QueryRowContext(ctx, `SELECT host_provider_user_id,topic,scheduled_start_at FROM meetings WHERE provider_meeting_id=$1`, space.MeetingCode).Scan(&host, &topic, &scheduled)
 	if err == nil {
 		meetingType = "scheduled"
 	} else if err != sql.ErrNoRows {
 		return err
 	}
+	var scheduledAt any
+	if scheduled.Valid {
+		scheduledAt = scheduled.Time.UTC().Format(time.RFC3339)
+	}
 	// The v2 Space resource does not expose an organizer. Unbooked meetings leave host unknown.
-	base := map[string]any{"provider": ID, "source_event": eventType, "provider_meeting_id": space.MeetingCode, "provider_meeting_instance_id": conf.Name, "host_provider_user_id": host, "topic": topic, "meeting_type": meetingType, "scheduled_start_at": nil, "actual_start_at": conf.StartTime, "actual_end_at": nullable(conf.EndTime), "duration_minutes": nil}
+	base := map[string]any{"provider": ID, "source_event": eventType, "provider_meeting_id": space.MeetingCode, "provider_meeting_instance_id": conf.Name, "host_provider_user_id": host, "topic": topic, "meeting_type": meetingType, "scheduled_start_at": scheduledAt, "actual_start_at": conf.StartTime, "actual_end_at": nullable(conf.EndTime), "duration_minutes": conferenceMinutes(conf.StartTime, conf.EndTime)}
 	parts, err := g.listResources(ctx, "/v2/"+conf.Name+"/participants", "participants")
 	if err != nil {
 		return err
+	}
+	// Signed-in participants carry users/{id}; the Directory gives the firm user's
+	// email so the phone module can match people by email.
+	emails := map[string]string{}
+	for _, raw := range parts {
+		var p meetParticipant
+		if json.Unmarshal(raw, &p) != nil {
+			return fmt.Errorf("Google participant could not be read")
+		}
+		if p.SignedinUser.User == "" {
+			continue
+		}
+		list, err := g.listUsers(ctx)
+		if err != nil {
+			return err
+		}
+		for _, u := range list.Users {
+			emails[u.ID] = u.PrimaryEmail
+		}
+		break
 	}
 	transcripts, err := g.listResources(ctx, "/v2/"+conf.Name+"/transcripts", "transcripts")
 	if err != nil {
@@ -152,7 +178,8 @@ func (s *Server) ingestConferenceEvent(ctx context.Context, id, eventType string
 		if json.Unmarshal(raw, &p) != nil {
 			return fmt.Errorf("Google participant could not be read")
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO meeting_participants(provider_meeting_id,participant_id,provider_user_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, space.MeetingCode, p.Name, p.SignedinUser.User); err != nil {
+		userID := directoryUserID(p.SignedinUser.User)
+		if _, err = tx.ExecContext(ctx, `INSERT INTO meeting_participants(provider_meeting_id,participant_id,provider_user_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, space.MeetingCode, p.Name, userID); err != nil {
 			return err
 		}
 		data := clone(base)
@@ -161,7 +188,7 @@ func (s *Server) ingestConferenceEvent(ctx context.Context, id, eventType string
 			data["action"] = "joined"
 		}
 		data["participant_id"] = p.Name
-		data["email"] = nil
+		data["email"] = nullable(emails[userID])
 		data["display_name"] = p.SignedinUser.DisplayName
 		if data["display_name"] == "" {
 			data["display_name"] = p.AnonymousUser.DisplayName
@@ -171,7 +198,7 @@ func (s *Server) ingestConferenceEvent(ctx context.Context, id, eventType string
 		}
 		data["join_time"] = p.EarliestStartTime
 		data["leave_time"] = nullable(p.LatestEndTime)
-		data["provider_user_id"] = p.SignedinUser.User
+		data["provider_user_id"] = userID
 		if err = s.enqueue(ctx, tx, conf.Name+":participant:"+p.Name+":"+data["action"].(string), "meetings.provider.v1", "meeting.participant", data); err != nil {
 			return err
 		}
@@ -221,6 +248,18 @@ func (s *Server) ingestConferenceEvent(ctx context.Context, id, eventType string
 		return err
 	}
 	return nil
+}
+
+// conferenceMinutes is the whole minutes from start to end, rounded up, or nil while the
+// conference is open or its times are unreadable.
+func conferenceMinutes(start, end string) any {
+	from, e1 := time.Parse(time.RFC3339Nano, start)
+	to, e2 := time.Parse(time.RFC3339Nano, end)
+	if e1 != nil || e2 != nil || to.Before(from) {
+		return nil
+	}
+	secs := int(to.Sub(from) / secondsDuration(one))
+	return (secs + sixty - one) / sixty
 }
 func nullable(v string) any {
 	if v == "" {

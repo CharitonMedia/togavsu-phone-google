@@ -205,6 +205,8 @@ type voiceItem struct {
 	} `json:"id"`
 	Actor struct {
 		Email string `json:"email"`
+		// ProfileID is the actor's Directory user id, the provider_user_id staff_mapping lists.
+		ProfileID string `json:"profileId"`
 	} `json:"actor"`
 	Events []struct {
 		Name       string `json:"name"`
@@ -236,18 +238,37 @@ func (g *googleClient) listVoice(ctx context.Context, from, to, page string) (vo
 	return out, err
 }
 
-type directoryList struct {
-	Users []struct {
-		ID           string `json:"id"`
-		PrimaryEmail string `json:"primaryEmail"`
-		Name         struct {
-			FullName string `json:"fullName"`
-		} `json:"name"`
-	} `json:"users"`
+type directoryUser struct {
+	ID           string `json:"id"`
+	PrimaryEmail string `json:"primaryEmail"`
+	Name         struct {
+		FullName string `json:"fullName"`
+	} `json:"name"`
 }
 
+type directoryList struct {
+	Users         []directoryUser `json:"users"`
+	NextPageToken string          `json:"nextPageToken"`
+}
+
+// listUsers reads every page of the firm's Workspace Directory.
 func (g *googleClient) listUsers(ctx context.Context) (directoryList, error) {
-	var out directoryList
-	err := g.do(ctx, http.MethodGet, "/admin/directory/v1/users?customer=my_customer", nil, &out)
-	return out, err
+	var all directoryList
+	q := url.Values{"customer": {"my_customer"}}
+	for {
+		var out directoryList
+		if err := g.do(ctx, http.MethodGet, "/admin/directory/v1/users?"+q.Encode(), nil, &out); err != nil {
+			return directoryList{}, err
+		}
+		all.Users = append(all.Users, out.Users...)
+		if out.NextPageToken == "" {
+			return all, nil
+		}
+		q.Set("pageToken", out.NextPageToken)
+	}
+}
+
+// directoryUserID turns Meet's users/{id} into the Directory id staff_mapping lists.
+func directoryUserID(user string) string {
+	return strings.TrimPrefix(user, "users/")
 }
