@@ -177,9 +177,12 @@ func TestContractSignatureReplayRaceAndRetry(t *testing.T) {
 			t.Fatal("request replay changed result")
 		}
 	}
+	// One staff_mapping run reads the fake Directory's two pages; eight racing copies
+	// of the same request must still make exactly one run.
+	const directoryPages = 2
 	_, calls = k.fake.Counts()
-	if calls != 1 {
-		t.Fatalf("race made %d Google calls", calls)
+	if calls != directoryPages {
+		t.Fatalf("race made %d Google calls, want one run of %d", calls, directoryPages)
 	}
 	// Unavailable is retryable and never becomes a permanent request result.
 	k.setSetting("oauth_refresh_token", "")
@@ -202,7 +205,7 @@ func TestContractSignatureReplayRaceAndRetry(t *testing.T) {
 	}
 }
 func sampleConference(id string) googlefake.Conference {
-	return googlefake.Conference{Name: id, MeetingCode: "abc-defg-hij", StartTime: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), EndTime: time.Now().UTC().Format(time.RFC3339), Participants: []googlefake.Participant{{Name: "avery", DisplayName: "Avery Sample", User: "users/avery", JoinTime: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339), LeaveTime: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)}, {Name: "jordan", DisplayName: "Jordan Testwell", User: "users/jordan"}}, Transcript: "Avery Sample: Hello.\nJordan Testwell: Welcome.", Recording: []byte("synthetic video bytes")}
+	return googlefake.Conference{Name: id, MeetingCode: "abc-defg-hij", StartTime: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), EndTime: time.Now().UTC().Format(time.RFC3339), Participants: []googlefake.Participant{{Name: "avery", DisplayName: "Avery Sample", User: "g-user-avery", JoinTime: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339), LeaveTime: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)}, {Name: "jordan", DisplayName: "Jordan Testwell", User: "g-user-jordan"}}, Transcript: "Avery Sample: Hello.\nJordan Testwell: Welcome.", Recording: []byte("synthetic video bytes")}
 }
 func (k *kit) push(id, conference, eventType, jwt string) *httptest.ResponseRecorder {
 	inner, _ := json.Marshal(map[string]any{"conferenceRecord": map[string]string{"name": "conferenceRecords/" + conference}})
@@ -448,7 +451,7 @@ func TestBackfill1000RangePagingAndIdempotence(t *testing.T) {
 
 func TestMeetingPersistenceFailureConflictRetryAndMetadata(t *testing.T) {
 	k := newKit(t)
-	input := map[string]any{"calendar_event_id": "00000000-0000-4000-8000-000000000001", "topic": "Sample v. Placeholder consult", "start": time.Now().UTC().Format(time.RFC3339), "host_provider_user_id": "users/jordan"}
+	input := map[string]any{"calendar_event_id": "00000000-0000-4000-8000-000000000001", "topic": "Sample v. Placeholder consult", "start": time.Now().UTC().Format(time.RFC3339), "host_provider_user_id": "g-user-jordan"}
 	if _, err := k.db.Exec(`CREATE FUNCTION fail_meeting_save() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic'; END $$; CREATE TRIGGER fail_meeting BEFORE INSERT ON meetings FOR EACH ROW EXECUTE FUNCTION fail_meeting_save()`); err != nil {
 		t.Fatal(err)
 	}
@@ -477,16 +480,21 @@ func TestMeetingPersistenceFailureConflictRetryAndMetadata(t *testing.T) {
 	st := k.fixture()
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	sawAvery := false
 	for _, event := range st.events {
 		data := event["data"].(map[string]any)
-		if data["host_provider_user_id"] != "users/jordan" || data["topic"] != input["topic"] || data["meeting_type"] != "scheduled" {
+		if data["host_provider_user_id"] != "g-user-jordan" || data["topic"] != input["topic"] || data["meeting_type"] != "scheduled" {
 			t.Fatalf("booked metadata: %#v", data)
 		}
-		if strings.HasSuffix(fmtAction(event), "meeting.participant") && data["provider_user_id"] == "users/avery" {
+		if strings.HasSuffix(fmtAction(event), "meeting.participant") && data["provider_user_id"] == "g-user-avery" {
+			sawAvery = true
 			if data["join_time"] != conf.Participants[0].JoinTime || data["leave_time"] != conf.Participants[0].LeaveTime {
 				t.Fatal("participant times do not match provider")
 			}
 		}
+	}
+	if !sawAvery {
+		t.Fatal("participant provider_user_id is not the Directory id")
 	}
 }
 func TestWorkerRetentionAndSyncCursor(t *testing.T) {

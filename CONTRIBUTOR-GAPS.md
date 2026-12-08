@@ -1,7 +1,16 @@
 # Contributor gaps
 
-No outstanding core gaps on the pinned core 2d revision
-`2ffe2d3c1eb9e19db013f4f1d38206a135a49817`.
+No outstanding core gaps on the pinned core revision
+`295a6145f766` (core main, 2026-12-07). Tests also pass on core PR 127's head
+`7c4c5098bf6f`; this module subscribes to no core events, so PR 127's event scope
+rules change nothing for it.
+
+One contract gap is open, outside the core: phone.provider.v1 has no way for a
+provider to hand the phone module a click-to-call address. Google Voice offers no
+embed and no server dial, so `softphone` and `place_call` answer `unsupported`, and
+the phone module's click-to-call stops there. The Voice address is served only by this
+module's own `GET /m/phone-google/api/click-to-call`. Closing it needs a contract
+change in togavsu-phone (for example `place_call` returning an address to open).
 
 | Closed item | Core item | Implementation and evidence |
 | --- | --- | --- |
