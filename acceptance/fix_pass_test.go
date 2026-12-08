@@ -177,9 +177,12 @@ func TestContractSignatureReplayRaceAndRetry(t *testing.T) {
 			t.Fatal("request replay changed result")
 		}
 	}
+	// One staff_mapping run reads the fake Directory's two pages; eight racing copies
+	// of the same request must still make exactly one run.
+	const directoryPages = 2
 	_, calls = k.fake.Counts()
-	if calls != 1 {
-		t.Fatalf("race made %d Google calls", calls)
+	if calls != directoryPages {
+		t.Fatalf("race made %d Google calls, want one run of %d", calls, directoryPages)
 	}
 	// Unavailable is retryable and never becomes a permanent request result.
 	k.setSetting("oauth_refresh_token", "")
