@@ -105,8 +105,9 @@ func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	for _, rt := range s.routes() {
 		handler := rt.handler
-		if strings.HasPrefix(rt.Path, "/setup") || rt.Path == "/health" || strings.HasPrefix(rt.Path, "/api/") {
-			handler = s.authorize(rt.Path, handler)
+		// openapi.json holds no firm data, so the core and agents can read it without a token.
+		if rt.Path != "/api/openapi.json" && (strings.HasPrefix(rt.Path, "/setup") || rt.Path == "/health" || strings.HasPrefix(rt.Path, "/api/")) {
+			handler = s.authorize(rt.Path, rt.Admin, handler)
 		}
 		m.HandleFunc(rt.Method+" "+rt.Path, handler)
 	}

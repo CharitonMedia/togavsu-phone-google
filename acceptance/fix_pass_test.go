@@ -106,18 +106,24 @@ func TestGoogleSignInModesCacheExpiryAnd401(t *testing.T) {
 }
 func TestViewerAuthorizationAndClickToCallValidation(t *testing.T) {
 	k := newKit(t)
-	for _, path := range []string{"/setup", "/health", "/api/openapi.json", "/api/health", "/api/click-to-call"} {
+	for _, path := range []string{"/setup", "/health", "/api/setup", "/api/health", "/api/click-to-call"} {
 		rec := httptest.NewRecorder()
 		k.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != 401 {
 			t.Fatalf("%s without token: %d", path, rec.Code)
 		}
 	}
+	// openapi.json describes calls and holds no firm data, so the core and agents read it without a token.
+	doc := httptest.NewRecorder()
+	k.handler.ServeHTTP(doc, httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil))
+	if doc.Code != 200 || !strings.Contains(doc.Body.String(), `"operationId"`) {
+		t.Fatalf("openapi.json without token: %d %s", doc.Code, doc.Body)
+	}
 	for _, role := range []string{coretest.Attorney, coretest.Staff, coretest.Accountant, coretest.ClientRole} {
 		tok := k.ContextFor(role, phonegoogle.ID, "")
-		for _, path := range []string{"/setup", "/health", "/api/health", "/api/voice/sync", "/api/meetings/ingest", "/api/subscription"} {
+		for _, path := range []string{"/setup", "/health", "/api/setup", "/api/health", "/api/voice/sync", "/api/meetings/ingest", "/api/subscription"} {
 			method := http.MethodGet
-			if strings.HasPrefix(path, "/api/") && path != "/api/health" {
+			if strings.HasPrefix(path, "/api/") && path != "/api/health" && path != "/api/setup" {
 				method = http.MethodPost
 			}
 			req := httptest.NewRequest(method, path, nil)

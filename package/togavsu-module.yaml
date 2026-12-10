@@ -136,12 +136,14 @@ help:
       body: |
         Agents use a context token from `POST /api/v1/modules/phone-google/context-tokens`
         and call the JSON endpoints under `/m/phone-google/api/`. OpenAPI is at
-        `/m/phone-google/api/openapi.json`.
-        GET /api/health reports capture availability; GET /api/click-to-call?to=E164
-        opens Voice. Admins use POST /api/voice/sync, POST /api/meetings/ingest
-        with conference_id, and POST /api/subscription to create or renew the Meet
-        subscriptions. Configure the Pub/Sub topic, JSON target list and pull subscription
-        in module settings; OIDC audience and service account apply only to push ingress. Every endpoint requires a context token;
+        `/m/phone-google/api/openapi.json`, which needs no token.
+        GET /api/click-to-call?to=E164 gives the Voice address for a number. Admins use
+        GET /api/setup for the sign-in mode, calendar, and scopes on the setup tab;
+        GET /api/health for capture availability, failed deliveries, skipped Voice imports,
+        and the last Voice sync and Meet event times on the health tab; POST /api/voice/sync;
+        POST /api/meetings/ingest with conference_id; and POST /api/subscription to create
+        or renew the Meet subscriptions. Configure the Pub/Sub topic, JSON target list and pull subscription
+        in module settings; OIDC audience and service account apply only to push ingress. Every other endpoint requires a context token;
         setup, health, capture and subscription actions require admin. Subscription creation
         returns validation_failed with "Meet subscription settings are incomplete" when
         the topic or targets are blank; background capture stays quiet until configured.
