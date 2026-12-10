@@ -5,14 +5,16 @@ import (
 	"strings"
 )
 
-func (s *Server) authorize(path string, next http.HandlerFunc) http.HandlerFunc {
+// authorize checks the viewer's context token with the core. Admin routes, and every
+// write, also need the admin role.
+func (s *Server) authorize(path string, adminRoute bool, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok := r.Header.Get("X-Togavsu-Context-Token")
 		if tok == "" && (strings.HasPrefix(path, "/setup") || path == "/health") {
 			tok = r.URL.Query().Get("context")
 		}
 		if tok == "" {
-			http.Error(w, "context token required", http.StatusUnauthorized)
+			refuse(w, path, http.StatusUnauthorized, "unauthenticated", "context token required")
 			return
 		}
 		var v struct {
@@ -20,10 +22,10 @@ func (s *Server) authorize(path string, next http.HandlerFunc) http.HandlerFunc 
 			Roles  []string `json:"roles"`
 		}
 		if _, err := s.api(r.Context(), http.MethodPost, "/api/v1/modules/"+ID+"/context-tokens/verify", tok, nil, &v); err != nil || v.UserID == "" {
-			http.Error(w, "context token invalid", http.StatusUnauthorized)
+			refuse(w, path, http.StatusUnauthorized, "unauthenticated", "context token invalid")
 			return
 		}
-		admin := strings.HasPrefix(path, "/setup") || path == "/health" || path == "/api/health" || r.Method == http.MethodPost
+		admin := adminRoute || r.Method == http.MethodPost
 		if admin {
 			ok := false
 			for _, role := range v.Roles {
@@ -32,7 +34,7 @@ func (s *Server) authorize(path string, next http.HandlerFunc) http.HandlerFunc 
 				}
 			}
 			if !ok {
-				http.Error(w, "admin required", http.StatusForbidden)
+				refuse(w, path, http.StatusForbidden, "not_allowed", "admin required")
 				return
 			}
 		}
@@ -41,4 +43,14 @@ func (s *Server) authorize(path string, next http.HandlerFunc) http.HandlerFunc 
 		// authenticates the module request, including cookie-free opaque frames.
 		next(w, r)
 	}
+}
+
+// refuse answers agent calls with the JSON error shape openapi.json lists, and pages
+// with plain text.
+func refuse(w http.ResponseWriter, path string, status int, code, message string) {
+	if strings.HasPrefix(path, "/api/") {
+		writeJSON(w, status, map[string]string{"code": code, "message": message})
+		return
+	}
+	http.Error(w, message, status)
 }
