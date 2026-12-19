@@ -78,7 +78,6 @@ func (s *Server) withLayout(r *http.Request, page string, data map[string]any) m
 	view, err := modulekit.LayoutViewFor(r, s.layoutClient(), page, layoutAction)
 	ok := err == nil
 	if ok {
-		view.CSRF = r.Header.Get(modulekit.FrameSessionCSRFHeader)
 		out.Bar, out.Hidden = view.Bar(), view.HiddenPanels("")
 		main, side = view.Column("", false), view.Column("", true)
 	} else {

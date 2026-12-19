@@ -39,6 +39,10 @@ permissions:
     reason: Read runtime Google sign-in and capture settings.
   - scope: webhooks:authorization
     reason: Verify Google Pub/Sub push identity from its signed Authorization header.
+  - scope: layouts:read
+    reason: Show each person's arrangement of the Google setup and health tabs.
+  - scope: layouts:write
+    reason: Save each person's changes to how the Google setup and health tabs are arranged.
 provides:
   - contract: phone.provider.v1
     many: true
@@ -171,6 +175,17 @@ help:
         setup, health, capture and subscription actions require admin. Subscription creation
         returns validation_failed with "Meet subscription settings are incomplete" when
         the topic or targets are blank; background capture stays quiet until configured.
+        Screen layouts (admins, like the tabs): GET /api/layouts/{page} reads your
+        arrangement of the setup or health tab. POST /api/layouts/{page}/panels/{panel}/{op}
+        hides, shows or moves a panel (op is hide, show, up, down, side or main; send
+        {"past": "<panel id>"} to move past a shown panel). POST /api/layouts/{page}/setups
+        saves a named setup ({"name", "default"}). POST /api/layouts/{page}/setups/{setup_id}/apply,
+        default, rename ({"name"}) and overwrite work on a saved setup, and
+        DELETE /api/layouts/{page}/setups/{setup_id} deletes one. POST /api/layouts/{page}/reset
+        opens a saved setup ({"setup_id"}) or the standard layout. POST
+        /api/layouts/{page}/role-layout ({"role"}) makes the current arrangement a role's
+        starting layout; the core decides who may. Each call changes only your layout and
+        answers the core's arrangement.
 
 settings:
   - key: phone_consumer_id
