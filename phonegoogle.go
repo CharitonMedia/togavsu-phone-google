@@ -119,7 +119,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 	m.HandleFunc("GET /static/{name}", s.static)
 	// The setup bar and Customize forms; the core changes only the viewer's layout.
-	m.Handle("/layout/", modulekit.LayoutFormHandler(s.layoutClient()))
+	m.Handle("/layout/", s.layoutForms())
 	return m
 }
 

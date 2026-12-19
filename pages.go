@@ -32,10 +32,7 @@ func parseTemplates() (*template.Template, error) {
 
 func (s *Server) pageSetup(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	token := r.Header.Get("X-Togavsu-Context-Token")
-	if token == "" {
-		token = r.URL.Query().Get("context")
-	}
+	token := viewerToken(r)
 	info := s.setupInfo(ctx)
 	data := map[string]any{
 		"Title":              "Google setup",
