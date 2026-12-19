@@ -109,6 +109,9 @@ func (s *Server) Handler() http.Handler {
 		if rt.Path != "/api/openapi.json" && (strings.HasPrefix(rt.Path, "/setup") || rt.Path == "/health" || strings.HasPrefix(rt.Path, "/api/")) {
 			handler = s.authorize(rt.Path, rt.Admin, handler)
 		}
+		if strings.HasPrefix(rt.Path, layoutAPIPrefix) {
+			handler = s.layoutReady(handler)
+		}
 		m.HandleFunc(rt.Method+" "+rt.Path, handler)
 	}
 	m.HandleFunc("POST /events", s.events)

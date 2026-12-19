@@ -90,14 +90,21 @@ func (s *Server) apiDoc() map[string]any {
 		if rt.Admin {
 			op["description"] = "Firm admins only. Anyone else gets 403."
 		}
+		var params []any
+		for _, m := range layoutPathParam.FindAllStringSubmatch(rt.Path, -one) {
+			params = append(params, map[string]any{
+				"name": m[one], "in": "path", "required": true, "schema": map[string]any{"type": "string"},
+			})
+		}
 		if len(rt.Query) > zero {
-			var params []any
 			for _, q := range rt.Query {
 				params = append(params, map[string]any{
 					"name": q.Name, "in": "query", "required": q.Required,
 					"description": q.Description, "schema": map[string]any{"type": "string"},
 				})
 			}
+		}
+		if len(params) > zero {
 			op["parameters"] = params
 		}
 		if rt.Body != nil {
@@ -156,6 +163,8 @@ func httpMethod(m string) string {
 		return "post"
 	case http.MethodPatch:
 		return "patch"
+	case http.MethodDelete:
+		return "delete"
 	default:
 		return "post"
 	}

@@ -70,8 +70,9 @@ func TestOpenAPICoversEveryAPIRoute(t *testing.T) {
 			t.Errorf("%s takes a body but openapi.json has no requestBody", key)
 		}
 		params, _ := op["parameters"].([]any)
-		if len(params) != len(rt.Query) {
-			t.Errorf("%s lists %d parameters, route takes %d", key, len(params), len(rt.Query))
+		pathParams := len(regexp.MustCompile(`\{[a-z_]+\}`).FindAllString(rt.Path, -1))
+		if len(params) != len(rt.Query)+pathParams {
+			t.Errorf("%s lists %d parameters, route takes %d", key, len(params), len(rt.Query)+pathParams)
 		}
 	}
 	ids := map[string]string{}

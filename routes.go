@@ -24,7 +24,7 @@ type queryParam struct {
 }
 
 func (s *Server) routes() []route {
-	return []route{
+	return append([]route{
 		{Method: http.MethodGet, Path: "/setup", Summary: "Setup tab", handler: s.pageSetup, Admin: true},
 		{Method: http.MethodPost, Path: "/setup/subscription", Summary: "Configure Workspace subscription", handler: s.apiSubscription, Admin: true},
 		{Method: http.MethodGet, Path: "/health", Summary: "Health tab", handler: s.pageHealth, Admin: true},
@@ -52,5 +52,5 @@ func (s *Server) routes() []route {
 		{Method: http.MethodPost, Path: "/contracts/meetings/artifact", Summary: "meetings.provider.v1 artifact", handler: s.meetingsArtifact},
 		{Method: http.MethodPost, Path: "/contracts/meetings/transcript", Summary: "meetings.provider.v1 transcript", handler: s.meetingsTranscript},
 		{Method: http.MethodPost, Path: "/contracts/meetings/summary", Summary: "meetings.provider.v1 summary", handler: s.meetingsSummary},
-	}
+	}, s.layoutRoutes()...)
 }

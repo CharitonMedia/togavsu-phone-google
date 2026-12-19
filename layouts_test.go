@@ -1,6 +1,8 @@
 package phonegoogle
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"io"
 	"log"
 	"net/http"
@@ -9,6 +11,16 @@ import (
 	"testing"
 )
 
+// fakeToken is a fake token made at runtime, so no token is committed in a test.
+func fakeToken(t *testing.T, kind string) string {
+	t.Helper()
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return kind + "-" + hex.EncodeToString(b)
+}
+
 // Every declared panel has a body template, and with no core to answer each screen
 // draws in the declared order with no setup bar.
 func TestScreensFallBackToDeclaredOrder(t *testing.T) {
@@ -16,9 +28,10 @@ func TestScreensFallBackToDeclaredOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	modTok, ctxTok := fakeToken(t, "module"), fakeToken(t, "context")
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
-	s := New(Config{Core: dead.URL, Token: "synthetic-token", Log: log.New(io.Discard, "", 0)})
+	s := New(Config{Core: dead.URL, Token: modTok, Log: log.New(io.Discard, "", 0)})
 	want := map[string]string{"setup": "signin scopes calling capture", "health": "voice activity error"}
 	if len(pages) != len(want) {
 		t.Fatalf("declared pages: %d", len(pages))
@@ -29,7 +42,7 @@ func TestScreensFallBackToDeclaredOrder(t *testing.T) {
 				t.Errorf("panel %s.%s has no template", page, p.ID)
 			}
 		}
-		r := httptest.NewRequest("GET", "/"+page+"?context=synthetic-context&edit=1", nil)
+		r := httptest.NewRequest("GET", "/"+page+"?context="+ctxTok+"&edit=1", nil)
 		data := s.withLayout(r, page, map[string]any{"Scopes": []string{"calendar.events"}, "LastError": "synthetic error"})
 		l, _ := data["Layout"].(*screenLayout)
 		if l == nil {

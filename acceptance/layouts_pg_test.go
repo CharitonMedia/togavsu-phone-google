@@ -81,3 +81,34 @@ func TestGoogleScreensArranged(t *testing.T) {
 		t.Fatalf("setup after the agent's write: %q", got)
 	}
 }
+
+// The module's layout agent endpoints change the admin's arrangement through the core
+// and refuse a page the module does not declare.
+func TestGoogleLayoutAgentEndpoints(t *testing.T) {
+	k := newKit(t)
+	tok := k.ContextFor(coretest.Admin, phonegoogle.ID, "")
+	agent := k.NewClient()
+	call := func(method, path string, body any, want int) coretest.Resp {
+		t.Helper()
+		r := agent.Do(method, phonegoogle.Prefix+path, body, "X-Togavsu-Context-Token", tok)
+		if r.Code != want {
+			t.Fatalf("%s %s: %d %s", method, path, r.Code, r.Body)
+		}
+		return r
+	}
+	if r := call("GET", "/api/layouts/health", nil, http.StatusOK); !strings.Contains(r.Body, `"id":"activity"`) {
+		t.Fatalf("arrangement read: %s", r.Body)
+	}
+	call("POST", "/api/layouts/health/panels/voice/hide", map[string]any{}, http.StatusOK)
+	r := k.Admin.Do("GET", phonegoogle.Prefix+"/health?context="+url.QueryEscape(tok), nil)
+	if got := drawnPanels(r.Body); got != "activity|" {
+		t.Fatalf("health after the agent's hide: %q", got)
+	}
+	call("POST", "/api/layouts/health/setups", map[string]any{"name": "Activity only"}, http.StatusOK)
+	call("POST", "/api/layouts/health/reset", map[string]any{"setup_id": string(modulekit.LayoutStandard)}, http.StatusOK)
+	r = k.Admin.Do("GET", phonegoogle.Prefix+"/health?context="+url.QueryEscape(tok), nil)
+	if got := drawnPanels(r.Body); got != "voice activity|" {
+		t.Fatalf("health after reset: %q", got)
+	}
+	call("GET", "/api/layouts/calls", nil, http.StatusNotFound)
+}
