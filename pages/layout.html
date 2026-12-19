@@ -3,7 +3,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>{{.Title}} — Google Voice and Meet</title>
+  <title>{{.Title}}: Google Voice and Meet</title>
+  <link rel="stylesheet" href="/ui/static/app.css">
   <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
@@ -11,3 +12,6 @@
 </body>
 </html>
 {{end}}
+
+{{define "screen"}}{{with .Layout}}{{.Bar}}<div class="matter-grid{{if not .Side}} one{{end}}"><div class="matter-main">{{range .Main}}{{template "panel" .}}{{end}}</div>{{if .Side}}<div class="matter-side">{{range .Side}}{{template "panel" .}}{{end}}</div>{{end}}</div>{{.Hidden}}{{end}}{{end}}
+{{define "panel"}}<section class="card panel" id="panel-{{.ID}}" data-panel="{{.ID}}"><div class="panel-head"><h2>{{.Title}}</h2>{{.Buttons}}</div>{{.Body}}</section>{{end}}

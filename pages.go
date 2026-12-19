@@ -32,10 +32,7 @@ func parseTemplates() (*template.Template, error) {
 
 func (s *Server) pageSetup(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	token := r.Header.Get("X-Togavsu-Context-Token")
-	if token == "" {
-		token = r.URL.Query().Get("context")
-	}
+	token := viewerToken(r)
 	info := s.setupInfo(ctx)
 	data := map[string]any{
 		"Title":              "Google setup",
@@ -46,7 +43,7 @@ func (s *Server) pageSetup(w http.ResponseWriter, r *http.Request) {
 		"CalendarID":         info.CalendarID,
 		"ClickToCallExample": info.ClickToCallExample,
 	}
-	s.render(w, "setup", data)
+	s.render(w, "setup", s.withLayout(r, "setup", data))
 }
 
 // setupView is what the setup tab shows; GET /api/setup returns the same values.
@@ -80,7 +77,7 @@ func (s *Server) pageHealth(w http.ResponseWriter, r *http.Request) {
 	if h.LastMeetEventAt != nil {
 		lastMeet = h.LastMeetEventAt.Format(time.RFC3339)
 	}
-	s.render(w, "health", map[string]any{
+	s.render(w, "health", s.withLayout(r, "health", map[string]any{
 		"Title":                 "Google health",
 		"VoiceCaptureAvailable": h.VoiceCaptureAvailable,
 		"LastVoiceSync":         lastVoice,
@@ -88,7 +85,7 @@ func (s *Server) pageHealth(w http.ResponseWriter, r *http.Request) {
 		"LastError":             h.LastError,
 		"FailedEvents":          h.FailedEvents,
 		"SkippedVoiceImports":   h.SkippedVoiceImports,
-	})
+	}))
 }
 
 // healthView is what the health tab shows; GET /api/health returns the same values.

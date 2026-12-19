@@ -14,6 +14,10 @@ type route struct {
 	// Query lists query parameters; Body is the JSON request body schema, if any.
 	Query []queryParam
 	Body  map[string]any
+	// BodyOptional marks a body the caller may leave out.
+	BodyOptional bool
+	// Idempotent lists the Idempotency-Key header the call passes to the core.
+	Idempotent bool
 	// Result is the JSON schema of a 200 response.
 	Result map[string]any
 }
@@ -24,7 +28,7 @@ type queryParam struct {
 }
 
 func (s *Server) routes() []route {
-	return []route{
+	return append([]route{
 		{Method: http.MethodGet, Path: "/setup", Summary: "Setup tab", handler: s.pageSetup, Admin: true},
 		{Method: http.MethodPost, Path: "/setup/subscription", Summary: "Configure Workspace subscription", handler: s.apiSubscription, Admin: true},
 		{Method: http.MethodGet, Path: "/health", Summary: "Health tab", handler: s.pageHealth, Admin: true},
@@ -52,5 +56,5 @@ func (s *Server) routes() []route {
 		{Method: http.MethodPost, Path: "/contracts/meetings/artifact", Summary: "meetings.provider.v1 artifact", handler: s.meetingsArtifact},
 		{Method: http.MethodPost, Path: "/contracts/meetings/transcript", Summary: "meetings.provider.v1 transcript", handler: s.meetingsTranscript},
 		{Method: http.MethodPost, Path: "/contracts/meetings/summary", Summary: "meetings.provider.v1 summary", handler: s.meetingsSummary},
-	}
+	}, s.layoutRoutes()...)
 }

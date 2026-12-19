@@ -22,7 +22,7 @@ import (
 const ID = "phone-google"
 
 // Version is the module version from the manifest.
-const Version = "1.0.1"
+const Version = "1.0.2"
 
 // Prefix is where the core serves the module's pages.
 const Prefix = "/m/" + ID
@@ -109,12 +109,17 @@ func (s *Server) Handler() http.Handler {
 		if rt.Path != "/api/openapi.json" && (strings.HasPrefix(rt.Path, "/setup") || rt.Path == "/health" || strings.HasPrefix(rt.Path, "/api/")) {
 			handler = s.authorize(rt.Path, rt.Admin, handler)
 		}
+		if strings.HasPrefix(rt.Path, layoutAPIPrefix) {
+			handler = s.layoutReady(handler)
+		}
 		m.HandleFunc(rt.Method+" "+rt.Path, handler)
 	}
 	m.HandleFunc("POST /events", s.events)
 	m.HandleFunc("POST /hooks/workspace-events", s.workspaceEvents)
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 	m.HandleFunc("GET /static/{name}", s.static)
+	// The setup bar and Customize forms; the core changes only the viewer's layout.
+	m.Handle("/layout/", s.layoutForms())
 	return m
 }
 

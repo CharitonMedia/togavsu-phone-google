@@ -90,19 +90,32 @@ func (s *Server) apiDoc() map[string]any {
 		if rt.Admin {
 			op["description"] = "Firm admins only. Anyone else gets 403."
 		}
+		var params []any
+		for _, m := range layoutPathParam.FindAllStringSubmatch(rt.Path, -one) {
+			params = append(params, map[string]any{
+				"name": m[one], "in": "path", "required": true, "schema": map[string]any{"type": "string"},
+			})
+		}
 		if len(rt.Query) > zero {
-			var params []any
 			for _, q := range rt.Query {
 				params = append(params, map[string]any{
 					"name": q.Name, "in": "query", "required": q.Required,
 					"description": q.Description, "schema": map[string]any{"type": "string"},
 				})
 			}
+		}
+		if rt.Idempotent {
+			params = append(params, map[string]any{
+				"name": "Idempotency-Key", "in": "header", "required": false, "schema": map[string]any{"type": "string"},
+				"description": "Optional; the core makes the change once for each key",
+			})
+		}
+		if len(params) > zero {
 			op["parameters"] = params
 		}
 		if rt.Body != nil {
 			op["requestBody"] = map[string]any{
-				"required": true,
+				"required": !rt.BodyOptional,
 				"content":  map[string]any{"application/json": map[string]any{"schema": rt.Body}},
 			}
 		}
@@ -156,6 +169,8 @@ func httpMethod(m string) string {
 		return "post"
 	case http.MethodPatch:
 		return "patch"
+	case http.MethodDelete:
+		return "delete"
 	default:
 		return "post"
 	}
