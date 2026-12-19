@@ -1,7 +1,7 @@
 # Google Voice and Meet: the Google provider for the phone module (SPEC §11).
 id: phone-google
 name: Google Voice and Meet
-version: "1.0.1"
+version: "1.0.2"
 author: Chariton Media
 homepage: https://github.com/CharitonMedia/togavsu-phone-google
 license: Same as Togavsu
@@ -88,6 +88,27 @@ sidebar:
     section: communications
     icon: message
     order: 320
+layout_pages:
+  - id: setup
+    title: Google setup
+    panels:
+      - id: signin
+        title: Google sign-in
+      - id: scopes
+        title: Scopes
+      - id: calling
+        title: Click to call
+      - id: capture
+        title: Meet and Voice capture
+  - id: health
+    title: Google health
+    panels:
+      - id: voice
+        title: Voice capture
+      - id: activity
+        title: Sync and delivery
+      - id: error
+        title: Last error
 help:
   heading: Google Voice and Meet
   pages:
@@ -97,6 +118,9 @@ help:
       covers: [/modules/phone-google/tabs/setup, /modules/phone-google/tabs/health]
       body: |
         Connects Google Meet and Google Voice to the phone module.
+
+        Each person can arrange the **Google setup** and **Google health** tabs with
+        **Customize**: move, hide or show panels, and save setups.
 
         **Sign-in:** a service account with domain-wide delegation, or OAuth for the firm
         admin, entered on **Google setup**. Scopes the firm grants are listed there.
