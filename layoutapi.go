@@ -49,6 +49,7 @@ func (s *Server) layoutRoutes() []route {
 	const base = "/api/layouts/{page}"
 	rt := func(method, sub, id, summary string, body map[string]any) route {
 		return route{Method: method, Path: base + sub, OperationID: id, Summary: summary, Admin: true, Body: body,
+			BodyOptional: sub == "/panels/{panel}/{op}" || sub == "/reset", Idempotent: method != http.MethodGet,
 			Result: layoutSchema, handler: s.apiLayout(method, sub)}
 	}
 	return []route{
@@ -109,7 +110,7 @@ func (s *Server) apiLayout(method, sub string) http.HandlerFunc {
 			return
 		}
 		req.Header.Set("Authorization", "Bearer "+s.c.Token)
-		req.Header.Set(contextHeader, r.Header.Get(contextHeader))
+		req.Header.Set(contextHeader, viewerToken(r))
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
@@ -181,8 +182,12 @@ func layoutError(status int, raw []byte) (int, map[string]string) {
 		return http.StatusForbidden, map[string]string{"code": "not_allowed", "message": e.Message}
 	case "not_found":
 		return http.StatusNotFound, map[string]string{"code": "not_found", "message": e.Message}
-	case "layout_limit":
-		return http.StatusConflict, map[string]string{"code": "layout_limit", "message": e.Message}
+	case "layout_limit", "conflict", "idempotency_conflict":
+		// A setup limit, a setup name already used, or an Idempotency-Key used for
+		// another request.
+		return http.StatusConflict, map[string]string{"code": e.Code, "message": e.Message}
+	case "scope_denied":
+		return http.StatusForbidden, map[string]string{"code": e.Code, "message": e.Message}
 	}
 	if e.Code == "" {
 		e.Code = "unavailable"

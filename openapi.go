@@ -104,12 +104,18 @@ func (s *Server) apiDoc() map[string]any {
 				})
 			}
 		}
+		if rt.Idempotent {
+			params = append(params, map[string]any{
+				"name": "Idempotency-Key", "in": "header", "required": false, "schema": map[string]any{"type": "string"},
+				"description": "Optional; the core makes the change once for each key",
+			})
+		}
 		if len(params) > zero {
 			op["parameters"] = params
 		}
 		if rt.Body != nil {
 			op["requestBody"] = map[string]any{
-				"required": true,
+				"required": !rt.BodyOptional,
 				"content":  map[string]any{"application/json": map[string]any{"schema": rt.Body}},
 			}
 		}

@@ -14,6 +14,10 @@ type route struct {
 	// Query lists query parameters; Body is the JSON request body schema, if any.
 	Query []queryParam
 	Body  map[string]any
+	// BodyOptional marks a body the caller may leave out.
+	BodyOptional bool
+	// Idempotent lists the Idempotency-Key header the call passes to the core.
+	Idempotent bool
 	// Result is the JSON schema of a 200 response.
 	Result map[string]any
 }

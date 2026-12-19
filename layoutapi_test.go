@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,8 @@ type layoutAPICore struct {
 	roles          string
 	status         int
 	answer         string
+	// verify, when set, is the status the context check answers.
+	verify int
 
 	mu    sync.Mutex
 	calls []string
@@ -29,6 +32,10 @@ func (f *layoutAPICore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/v1/modules/phone-google/context-tokens/verify" {
+		if f.verify != 0 {
+			w.WriteHeader(f.verify)
+			return
+		}
 		_, _ = io.WriteString(w, `{"viewer_user_id":"u-1","roles":`+f.roles+`}`)
 		return
 	}
@@ -150,6 +157,9 @@ func TestLayoutAgentEndpointErrors(t *testing.T) {
 		{http.StatusForbidden, "forbidden", http.StatusForbidden, "not_allowed"},
 		{http.StatusNotFound, "not_found", http.StatusNotFound, "not_found"},
 		{http.StatusConflict, "layout_limit", http.StatusConflict, "layout_limit"},
+		{http.StatusConflict, "conflict", http.StatusConflict, "conflict"},
+		{http.StatusConflict, "idempotency_conflict", http.StatusConflict, "idempotency_conflict"},
+		{http.StatusForbidden, "scope_denied", http.StatusForbidden, "scope_denied"},
 		{http.StatusInternalServerError, "internal", http.StatusInternalServerError, "internal"},
 	}
 	for _, c := range cases {
@@ -170,6 +180,113 @@ func TestLayoutAgentEndpointsWithoutCore(t *testing.T) {
 		w := callLayoutAPI(New(c).Handler(), fakeToken(t, "context"), "GET", "/api/layouts/setup", "")
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"code":"unavailable"`) {
 			t.Fatalf("no core: %d %s", w.Code, w.Body)
+		}
+	}
+}
+
+// Only the core's refusal of the token is 401; a core that fails the context check
+// is unavailable.
+func TestLayoutAgentEndpointsContextCheck(t *testing.T) {
+	fake, h := layoutAPIServer(t)
+	for _, c := range []struct{ verify, want int }{
+		{http.StatusUnauthorized, http.StatusUnauthorized},
+		{http.StatusInternalServerError, http.StatusServiceUnavailable},
+		{http.StatusBadGateway, http.StatusServiceUnavailable},
+	} {
+		fake.verify = c.verify
+		if w := callLayoutAPI(h, fake.ctxTok, "GET", "/api/layouts/setup", ""); w.Code != c.want {
+			t.Fatalf("context check %d: %d %s", c.verify, w.Code, w.Body)
+		}
+	}
+	dead := httptest.NewServer(http.NotFoundHandler())
+	dead.Close()
+	s := New(Config{Core: dead.URL, Token: fake.modTok, Log: log.New(io.Discard, "", 0)})
+	if w := callLayoutAPI(s.Handler(), fake.ctxTok, "GET", "/api/layouts/setup", ""); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unreachable core: %d %s", w.Code, w.Body)
+	}
+}
+
+// The caller's Idempotency-Key reaches the core.
+func TestLayoutAgentEndpointsPassIdempotencyKey(t *testing.T) {
+	var got string
+	modTok, ctxTok := fakeToken(t, "module"), fakeToken(t, "context")
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/context-tokens/verify") {
+			_, _ = io.WriteString(w, `{"viewer_user_id":"u-1","roles":["admin"]}`)
+			return
+		}
+		got = r.Header.Get("Idempotency-Key")
+		_, _ = io.WriteString(w, `{"acknowledged":true}`)
+	}))
+	defer core.Close()
+	h := New(Config{Core: core.URL, Token: modTok, Log: log.New(io.Discard, "", 0)}).Handler()
+	r := httptest.NewRequest("POST", "/api/layouts/setup/reset", nil)
+	r.Header.Set(contextHeader, ctxTok)
+	r.Header.Set("Idempotency-Key", "reset-once")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || got != "reset-once" {
+		t.Fatalf("idempotency key: %d %q", w.Code, got)
+	}
+}
+
+// The layout forms act only for the admin the frame verified.
+func TestLayoutFormsUseTheVerifiedViewer(t *testing.T) {
+	fake, h := layoutAPIServer(t)
+	post := func(header, formTok string) *httptest.ResponseRecorder {
+		form := url.Values{"context": {formTok}, "page": {"health"}, "panel": {"voice"}, "op": {"hide"}, "back": {"/m/phone-google/health"}}
+		r := httptest.NewRequest("POST", "/layout/panel", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if header != "" {
+			r.Header.Set(contextHeader, header)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	before := fake.count()
+	if w := post(fakeToken(t, "context"), fake.ctxTok); w.Code != http.StatusForbidden {
+		t.Fatalf("a form token that differs from the frame's: %d", w.Code)
+	}
+	if w := post("", fakeToken(t, "context")); w.Code != http.StatusUnauthorized {
+		t.Fatalf("a token the core refuses: %d", w.Code)
+	}
+	fake.roles = `["staff"]`
+	if w := post(fake.ctxTok, fake.ctxTok); w.Code != http.StatusForbidden {
+		t.Fatalf("staff changed an admin tab: %d", w.Code)
+	}
+	if fake.count() != before {
+		t.Fatal("a refused form reached the core's layout API")
+	}
+	fake.roles = `["admin"]`
+	if w := post("", fake.ctxTok); w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), "/m/phone-google/health?") {
+		t.Fatalf("admin form: %d", w.Code)
+	}
+	if got := fake.last(); got != `POST /api/v1/modules/phone-google/layout-pages/health/panels/voice/hide {"past":""}` {
+		t.Fatalf("form call: %q", got)
+	}
+	fake.verify = http.StatusInternalServerError
+	if w := post("", fake.ctxTok); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("core down during the context check: %d", w.Code)
+	}
+}
+
+// The setup tab's layout read and forms use the token the frame's header carries, the
+// one authorize verified, even when the address carries another.
+func TestSetupTabUsesTheVerifiedToken(t *testing.T) {
+	fake, h := layoutAPIServer(t)
+	other := fakeToken(t, "context")
+	for _, addr := range []string{"/setup?context=" + other + "&edit=1", "/setup?edit=1"} {
+		r := httptest.NewRequest("GET", addr, nil)
+		r.Header.Set(contextHeader, fake.ctxTok)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		body := w.Body.String()
+		if w.Code != http.StatusOK || !strings.Contains(body, `class="page-setups"`) {
+			t.Fatalf("%s: no setup bar (%d)", strings.SplitN(addr, "?", 2)[0], w.Code)
+		}
+		if strings.Contains(body, other) || !strings.Contains(body, `name="context" value="`+fake.ctxTok+`"`) {
+			t.Fatal("the layout forms carry a token authorize did not verify")
 		}
 	}
 }
