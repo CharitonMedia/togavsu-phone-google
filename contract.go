@@ -115,7 +115,15 @@ func (s *Server) softphone(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) placeCall(w http.ResponseWriter, r *http.Request) {
 	s.contract(w, r, "phone.provider.v1", "place_call", func(ctx context.Context, in json.RawMessage) (any, *contractErr) {
-		return nil, &contractErr{Code: "unsupported", Message: "use click-to-call; Google Voice opens in the browser"}
+		var req struct {
+			To string `json:"to_e164"`
+		}
+		if json.Unmarshal(in, &req) != nil || !e164Pattern.MatchString(req.To) {
+			return nil, &contractErr{Code: "invalid_input", Message: "to_e164 must be an E.164 number"}
+		}
+		// Google places no call for another product. The person's browser opens Google Voice
+		// with the number filled in, so the call is not yet accepted.
+		return map[string]any{"accepted": false, "open_url": clickToCallURL(req.To)}, nil
 	})
 }
 

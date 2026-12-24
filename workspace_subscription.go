@@ -179,12 +179,22 @@ func (s *Server) apiSubscription(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// Run performs capture, stored-push retries, outbox retries, renewal and retention until cancellation.
+// Run performs the one-time resend of lost events, then capture, stored-push retries, outbox retries, renewal and retention until cancellation.
 func (s *Server) Run(ctx context.Context) {
 	interval := manifestInterval()
+	resent := false
 	for {
 		if ctx.Err() != nil {
 			return
+		}
+		// The one-time resend runs before the outbox is flushed, and is tried again each
+		// cycle until the database has recorded it.
+		if !resent {
+			if _, err := s.ResendLostEvents(ctx); err != nil {
+				s.c.Log.Printf("Resend of lost events failed")
+			} else {
+				resent = true
+			}
 		}
 		value, err := strconv.Atoi(s.setting(ctx, "voice_sync_interval_seconds"))
 		validInterval := err == nil && value >= one
