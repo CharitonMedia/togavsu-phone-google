@@ -127,7 +127,8 @@ help:
         **Customize**: move, hide or show panels, and save setups.
 
         **Sign-in:** a service account with domain-wide delegation, or OAuth for the firm
-        admin, entered on **Google setup**. Scopes the firm grants are listed there.
+        admin, entered in the core's settings for this module. **Google setup** shows the
+        sign-in mode in use and lists the scopes the firm grants.
 
         **Meet:** create meeting link adds Meet conference data to the booking's Google
         Calendar entry and returns the join address. Conference records, participants,
@@ -136,10 +137,20 @@ help:
 
         **Voice:** when the firm's Google edition exposes Voice log events on the Admin
         Reports API (`applicationName=voice`), those become call.completed and
-        voicemail.ready events. Click-to-call opens Google Voice with the number. There
-        is no embedded softphone — Google offers none to third parties. If Voice log
-        events are not available, Voice in 1.0.0 is click-to-call only and the health
-        tab says so.
+        voicemail.ready events. There is no embedded softphone — Google offers none to
+        third parties. If Voice log events are not available, Voice in 1.0.0 is
+        click-to-call only and the health tab says so.
+
+        **Calling:** **Call** in Phone shows a link that opens Google Voice with the number
+        filled in. The person places the call there. Three limits apply:
+
+        - The person must be signed in to the Google account that has Voice, in the same
+          browser. The link opens the first signed-in account.
+        - Togavsu can't tell whether the call was placed. The call appears when Google's
+          Voice log reports it, and only where the firm's Google edition provides that log.
+        - After this version is installed, the module sends every event it has already
+          sent once more, because an earlier Phone module refused them. Older calls can
+          appear in triage together. Install the fixed Phone module first.
 
         Configure a Pub/Sub pull subscription on the Workspace Events topic and grant
         the Google identity Pub/Sub Subscriber access. Capture pulls and stores messages
@@ -165,7 +176,8 @@ help:
         Agents use a context token from `POST /api/v1/modules/phone-google/context-tokens`
         and call the JSON endpoints under `/m/phone-google/api/`. OpenAPI is at
         `/m/phone-google/api/openapi.json`, which needs no token.
-        GET /api/click-to-call?to=E164 gives the Voice address for a number. Admins use
+        GET /api/click-to-call?to=E164 gives the Voice address for a number; Phone gets the
+        same address from place_call as open_url, with accepted false. Admins use
         GET /api/setup for the sign-in mode, calendar, and scopes on the setup tab;
         GET /api/health for capture availability, failed deliveries, skipped Voice imports,
         and the last Voice sync and Meet event times on the health tab; POST /api/voice/sync;
