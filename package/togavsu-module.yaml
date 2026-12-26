@@ -1,7 +1,7 @@
 # Google Voice and Meet: the Google provider for the phone module (SPEC §11).
 id: phone-google
 name: Google Voice and Meet
-version: "1.0.4"
+version: "1.0.5"
 author: Chariton Media
 homepage: https://github.com/CharitonMedia/togavsu-phone-google
 license: Same as Togavsu
