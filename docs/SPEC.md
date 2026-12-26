@@ -141,7 +141,7 @@ The shared rules below apply to every batch 2 module.
 
 Every rule in batch 1 PRD section 5 holds: manifest, data, access, events, help and agent endpoints. These change or add:
 
-- **Code.** Go standard library and the kit's dependencies, server-rendered HTMX pages, a Dockerfile on a distroless runtime, and serve and package subcommands. mo-estate-planning is the one exception, in section 16.
+- **Code.** Go standard library and the kit's dependencies, server-rendered HTMX pages, a Dockerfile that ships a `scratch` image built on Ubuntu 26.04, and serve and package subcommands. mo-estate-planning is the one exception, in section 16.
 - **Repos.** Each lane writes only its own repo. A lane that needs a core change files it in CONTRIBUTOR-GAPS.md through the module-core lane; it never edits the core repo.
 - **CI.** Each repo runs gofmt, go vet, go test -race against a Postgres 17 service, togavsu-module check -installable -strict package, and a docker build, as the batch 1 repos do. Each also gets a release workflow (section 17.5).
 - **Contracts.** A consumer works when no provider is linked and says so on screen, in plain words naming what to install.
