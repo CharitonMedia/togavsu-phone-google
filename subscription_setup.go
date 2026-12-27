@@ -164,20 +164,40 @@ func newDiagnosticRef() string {
 	return "pg-sub-" + hex.EncodeToString(b)
 }
 
-// subscriptionStateFor reads the persisted verification and pairs it with the live
-// settings it covered. With no verification yet it reports "unverified" and the next
-// action that starts one.
+// subscriptionStateFor reads the persisted verification and checks that it still
+// matches the live settings. If the settings changed since the last verification (or
+// no verification has run yet), it reports "unverified" with the current live values
+// so stale results are never shown for unchecked settings.
 func (s *Server) subscriptionStateFor(ctx context.Context, values map[string]string) subscriptionState {
-	state := subscriptionState{Status: subscriptionUnverified, Issues: []subscriptionIssue{}, Targets: []string{}, NextAction: "Create or renew the Meet subscription to verify the settings."}
+	currentTopic := strings.TrimSpace(values[topicSetting])
+	currentRawTargets := strings.TrimSpace(values[targetsSetting])
+	state := subscriptionState{
+		Status:     subscriptionUnverified,
+		Issues:     []subscriptionIssue{},
+		Targets:    []string{},
+		NextAction: "Create or renew the Meet subscription to verify the settings.",
+		Topic:      currentTopic,
+	}
+	if targets, err := parseTargetList(currentRawTargets); err == nil && targets != nil {
+		state.Targets = targets
+	}
 	if s.c.DB == nil {
 		// No database (a unit harness, say): the tab reports unverified.
 		return state
 	}
+	var status, nextAction, ref, savedTopic, savedTargets string
 	var raw []byte
 	var checked sql.NullTime
-	err := s.c.DB.QueryRowContext(ctx, `SELECT status,issues,next_action,ref,checked_at FROM subscription_setup_state WHERE id=$1`, one).
-		Scan(&state.Status, &raw, &state.NextAction, &state.Ref, &checked)
+	err := s.c.DB.QueryRowContext(ctx, `SELECT status,issues,next_action,ref,topic,raw_targets,checked_at FROM subscription_setup_state WHERE id=$1`, one).
+		Scan(&status, &raw, &nextAction, &ref, &savedTopic, &savedTargets, &checked)
 	if err == nil {
+		if savedTopic != currentTopic || savedTargets != currentRawTargets {
+			state.NextAction = "Settings changed since the last verification. Create or renew the Meet subscription to verify the updated settings."
+			return state
+		}
+		state.Status = status
+		state.NextAction = nextAction
+		state.Ref = ref
 		_ = json.Unmarshal(raw, &state.Issues)
 		if state.Issues == nil {
 			state.Issues = []subscriptionIssue{}
@@ -189,10 +209,6 @@ func (s *Server) subscriptionStateFor(ctx context.Context, values map[string]str
 		if strings.TrimSpace(state.NextAction) == "" {
 			state.NextAction = "Create or renew the Meet subscription to verify the settings."
 		}
-	}
-	state.Topic = strings.TrimSpace(values[topicSetting])
-	if targets, err := parseTargetList(values[targetsSetting]); err == nil {
-		state.Targets = targets
 	}
 	return state
 }
@@ -206,10 +222,10 @@ func parseTargetList(raw string) ([]string, error) {
 	return parsed, nil
 }
 
-// saveSubscriptionState persists the result of one verification for the setup tab,
-// the health tab and GET /api/setup. A persistence failure is logged, never shown as
-// a provider body.
-func (s *Server) saveSubscriptionState(ctx context.Context, err error) {
+// saveSubscriptionState persists the result of one verification alongside the exact
+// settings it checked, for the setup tab, the health tab and GET /api/setup. A
+// persistence failure is logged, never shown as a provider body.
+func (s *Server) saveSubscriptionState(ctx context.Context, topic, rawTargets string, err error) {
 	now := s.now()
 	state := subscriptionState{Status: subscriptionVerified, NextAction: "All targets are subscribed; renewals happen automatically.", CheckedAt: &now}
 	var v *subscriptionValidationError
@@ -238,8 +254,8 @@ func (s *Server) saveSubscriptionState(ctx context.Context, err error) {
 		s.c.Log.Printf("Meet subscription state could not be encoded")
 		return
 	}
-	if _, dbErr := s.c.DB.ExecContext(ctx, `INSERT INTO subscription_setup_state(id,status,issues,next_action,ref,checked_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO UPDATE SET status=EXCLUDED.status,issues=EXCLUDED.issues,next_action=EXCLUDED.next_action,ref=EXCLUDED.ref,checked_at=EXCLUDED.checked_at,updated_at=EXCLUDED.updated_at`,
-		one, state.Status, raw, state.NextAction, state.Ref, state.CheckedAt, now); dbErr != nil {
+	if _, dbErr := s.c.DB.ExecContext(ctx, `INSERT INTO subscription_setup_state(id,status,issues,next_action,ref,topic,raw_targets,checked_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO UPDATE SET status=EXCLUDED.status,issues=EXCLUDED.issues,next_action=EXCLUDED.next_action,ref=EXCLUDED.ref,topic=EXCLUDED.topic,raw_targets=EXCLUDED.raw_targets,checked_at=EXCLUDED.checked_at,updated_at=EXCLUDED.updated_at`,
+		one, state.Status, raw, state.NextAction, state.Ref, strings.TrimSpace(topic), strings.TrimSpace(rawTargets), state.CheckedAt, now); dbErr != nil {
 		s.c.Log.Printf("Meet subscription state could not be saved")
 	}
 }

@@ -24,19 +24,26 @@ var errSubscriptionIncomplete = errors.New("Meet subscription settings are incom
 var meetEventTypes = []string{"google.workspace.meet.conference.v2.started", "google.workspace.meet.conference.v2.ended", "google.workspace.meet.transcript.v2.fileGenerated", "google.workspace.meet.recording.v2.fileGenerated"}
 
 func (s *Server) setupSubscription(ctx context.Context, force bool) error {
+	_, _, err := s.setupSubscriptionChecked(ctx, force)
+	return err
+}
+
+func (s *Server) setupSubscriptionChecked(ctx context.Context, force bool) (string, string, error) {
 	s.subscriptionMu.Lock()
 	defer s.subscriptionMu.Unlock()
-	topic := strings.TrimSpace(s.setting(ctx, topicSetting))
-	issues, targets, incomplete := checkSubscriptionSettings(topic, s.setting(ctx, targetsSetting))
+	values, _ := s.settings(ctx)
+	topic := strings.TrimSpace(values[topicSetting])
+	rawTargets := strings.TrimSpace(values[targetsSetting])
+	issues, targets, incomplete := checkSubscriptionSettings(topic, rawTargets)
 	if len(issues) > zero {
 		if force {
-			return &subscriptionValidationError{incomplete: incomplete, issues: issues}
+			return topic, rawTargets, &subscriptionValidationError{incomplete: incomplete, issues: issues}
 		}
 		if incomplete {
 			// Unconfigured capture stays quiet until the firm configures it.
-			return nil
+			return topic, rawTargets, nil
 		}
-		return fmt.Errorf("Meet subscription settings are invalid")
+		return topic, rawTargets, fmt.Errorf("Meet subscription settings are invalid")
 	}
 	var firstErr error
 	for _, target := range targets {
@@ -44,7 +51,7 @@ func (s *Server) setupSubscription(ctx context.Context, force bool) error {
 			firstErr = err
 		}
 	}
-	return firstErr
+	return topic, rawTargets, firstErr
 }
 func (s *Server) setupTarget(ctx context.Context, topic, target string, force bool) error {
 	var name string
@@ -160,8 +167,8 @@ func (g *googleClient) findSubscription(ctx context.Context, target string) (str
 // call: it runs the subscription setup and persists the result for the setup tab,
 // the health tab and GET /api/setup.
 func (s *Server) runSubscription(ctx context.Context) error {
-	err := s.setupSubscription(ctx, true)
-	s.saveSubscriptionState(ctx, err)
+	topic, rawTargets, err := s.setupSubscriptionChecked(ctx, true)
+	s.saveSubscriptionState(ctx, topic, rawTargets, err)
 	return err
 }
 

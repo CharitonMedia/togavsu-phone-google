@@ -246,3 +246,57 @@ func TestSetupSubscriptionFormErrorsPreserveFieldsAndNeverRenderJSON(t *testing.
 		t.Fatalf("recovery reload: %d %s", reloaded.Code, reloaded.Body)
 	}
 }
+
+// Changing or clearing subscription settings after a prior verification invalidates
+// the persisted result so unchecked settings are never shown as verified.
+func TestSubscriptionSettingsChangeInvalidatesPriorVerification(t *testing.T) {
+	k := newKit(t)
+	k.configureWorkspace()
+	if r := k.moduleDo("POST", "/api/subscription", nil); r.Code != http.StatusOK {
+		t.Fatalf("initial verify: %d %s", r.Code, r.Body)
+	}
+
+	// Changing targets to a new unchecked space invalidates the prior verified state.
+	k.setSetting("workspace_events_targets", `["//meet.googleapis.com/spaces/new-unchecked"]`)
+	api := k.moduleDo("GET", "/api/setup", nil)
+	var setup struct {
+		Subscription struct {
+			Status     string   `json:"status"`
+			NextAction string   `json:"next_action"`
+			CheckedAt  *string  `json:"checked_at"`
+			Topic      string   `json:"topic"`
+			Targets    []string `json:"targets"`
+		} `json:"subscription"`
+	}
+	if api.Code != http.StatusOK || json.Unmarshal([]byte(api.Body), &setup) != nil {
+		t.Fatalf("api setup after target change: %d %s", api.Code, api.Body)
+	}
+	if setup.Subscription.Status != "unverified" || setup.Subscription.CheckedAt != nil ||
+		!strings.Contains(setup.Subscription.NextAction, "Settings changed") ||
+		len(setup.Subscription.Targets) != 1 || setup.Subscription.Targets[0] != "//meet.googleapis.com/spaces/new-unchecked" {
+		t.Fatalf("expected unverified state for new target: %+v", setup.Subscription)
+	}
+	page := k.moduleDo("GET", "/setup", nil)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body, "Not verified yet") ||
+		strings.Contains(page.Body, "All targets are subscribed") ||
+		!strings.Contains(page.Body, "//meet.googleapis.com/spaces/new-unchecked") {
+		t.Fatalf("setup tab after target change: %d %s", page.Code, page.Body)
+	}
+	health := k.moduleDo("GET", "/api/health", nil)
+	if health.Code != http.StatusOK || !strings.Contains(health.Body, `"meet_subscription":"not verified yet"`) {
+		t.Fatalf("health after target change: %d %s", health.Code, health.Body)
+	}
+
+	// Clearing configuration after a prior verification also leaves it unverified.
+	k.configureWorkspace()
+	if r := k.moduleDo("POST", "/api/subscription", nil); r.Code != http.StatusOK {
+		t.Fatalf("re-verify: %d %s", r.Code, r.Body)
+	}
+	k.setSetting("workspace_events_topic", "")
+	k.setSetting("workspace_events_targets", "[]")
+	cleared := k.moduleDo("GET", "/api/setup", nil)
+	if cleared.Code != http.StatusOK || json.Unmarshal([]byte(cleared.Body), &setup) != nil ||
+		setup.Subscription.Status != "unverified" || strings.Contains(cleared.Body, "All targets are subscribed") {
+		t.Fatalf("cleared settings kept verified state: %d %s", cleared.Code, cleared.Body)
+	}
+}

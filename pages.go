@@ -156,13 +156,21 @@ func (s *Server) healthInfo(r *http.Request) healthView {
 }
 
 // meetSubscriptionLabel names the Meet subscription verification in the health tab's
-// own words, kept apart from the Voice capture state.
+// own words, kept apart from the Voice capture state. When the live settings differ
+// from what was last verified, it reports "not verified yet".
 func (s *Server) meetSubscriptionLabel(ctx context.Context) string {
 	if s.c.DB == nil {
 		return "not verified yet"
 	}
-	var status string
-	if err := s.c.DB.QueryRowContext(ctx, `SELECT status FROM subscription_setup_state WHERE id=$1`, one).Scan(&status); err != nil {
+	var status, savedTopic, savedTargets string
+	if err := s.c.DB.QueryRowContext(ctx, `SELECT status,topic,raw_targets FROM subscription_setup_state WHERE id=$1`, one).Scan(&status, &savedTopic, &savedTargets); err != nil {
+		return "not verified yet"
+	}
+	values, err := s.settings(ctx)
+	if err != nil {
+		return "not verified yet"
+	}
+	if savedTopic != strings.TrimSpace(values[topicSetting]) || savedTargets != strings.TrimSpace(values[targetsSetting]) {
 		return "not verified yet"
 	}
 	switch status {

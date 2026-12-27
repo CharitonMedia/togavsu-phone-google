@@ -6,6 +6,8 @@ CREATE TABLE subscription_setup_state (
   issues JSONB NOT NULL DEFAULT '[]',
   next_action TEXT NOT NULL DEFAULT '',
   ref TEXT NOT NULL DEFAULT '',
+  topic TEXT NOT NULL DEFAULT '',
+  raw_targets TEXT NOT NULL DEFAULT '',
   checked_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ NOT NULL
 );
