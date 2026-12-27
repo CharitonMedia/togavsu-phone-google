@@ -12,6 +12,8 @@ const (
 	five  = two + three
 	ten   = two * five
 	sixty = (five + one) * ten
+	// sixteen is the byte width of a diagnostic reference's random part.
+	sixteen = four * four
 )
 
 const (

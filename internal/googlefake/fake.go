@@ -46,6 +46,7 @@ type Server struct {
 	rejectOnce                             bool
 	pageSize                               int
 	FailConference                         bool
+	subscriptionFailure                    bool
 	SubscriptionCalls                      int
 	LastVoiceFrom, LastVoiceTo             string
 	notices                                map[string]json.RawMessage
@@ -646,6 +647,13 @@ func (s *Server) drive(w http.ResponseWriter, r *http.Request) {
 func (s *Server) subscription(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.subscriptionFailure {
+		// A provider failure with a body that must never reach a firm's screen.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":{"message":"synthetic provider detail that must not leak"}}`))
+		return
+	}
 	var in map[string]any
 	if json.NewDecoder(r.Body).Decode(&in) != nil {
 		http.Error(w, "Invalid subscription", http.StatusBadRequest)
@@ -732,6 +740,11 @@ func (s *Server) PushJWT(audience, email string) string {
 }
 
 func (s *Server) SetConferenceFailure(v bool) { s.mu.Lock(); defer s.mu.Unlock(); s.FailConference = v }
+func (s *Server) SetSubscriptionFailure(v bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.subscriptionFailure = v
+}
 func (s *Server) SubscriptionCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

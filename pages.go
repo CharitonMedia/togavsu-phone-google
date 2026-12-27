@@ -3,6 +3,7 @@ package phonegoogle
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -31,10 +32,34 @@ func parseTemplates() (*template.Template, error) {
 }
 
 func (s *Server) pageSetup(w http.ResponseWriter, r *http.Request) {
+	s.render(w, "setup", s.setupPageData(r))
+}
+
+// pageSubscription is the setup tab's form action. It verifies the settings, records
+// the result, and answers with the setup tab showing that result — never raw JSON or
+// a provider body. Settings the firm must fix answer 422 and an unreachable Google
+// answers 502, in both cases the setup tab in plain words.
+func (s *Server) pageSubscription(w http.ResponseWriter, r *http.Request) {
+	code := http.StatusOK
+	var v *subscriptionValidationError
+	err := s.runSubscription(r.Context())
+	switch {
+	case err == nil:
+	case errors.As(err, &v):
+		code = http.StatusUnprocessableEntity
+	default:
+		code = http.StatusBadGateway
+	}
+	s.renderWithStatus(w, "setup", s.setupPageData(r), code)
+}
+
+// setupPageData is what the setup tab draws: the sign-in values, the scopes and the
+// Meet subscription verification state, in the viewer's layout.
+func (s *Server) setupPageData(r *http.Request) map[string]any {
 	ctx := r.Context()
 	token := viewerToken(r)
 	info := s.setupInfo(ctx)
-	data := map[string]any{
+	return s.withLayout(r, "setup", map[string]any{
 		"Title":              "Google setup",
 		"SubscriptionAction": Prefix + "/setup/subscription?" + url.Values{"context": {token}}.Encode(),
 		"CSRF":               r.Header.Get(modulekit.FrameSessionCSRFHeader),
@@ -42,16 +67,17 @@ func (s *Server) pageSetup(w http.ResponseWriter, r *http.Request) {
 		"AuthMode":           info.AuthMode,
 		"CalendarID":         info.CalendarID,
 		"ClickToCallExample": info.ClickToCallExample,
-	}
-	s.render(w, "setup", s.withLayout(r, "setup", data))
+		"Subscription":       info.Subscription,
+	})
 }
 
 // setupView is what the setup tab shows; GET /api/setup returns the same values.
 type setupView struct {
-	AuthMode           string   `json:"auth_mode"`
-	CalendarID         string   `json:"calendar_id"`
-	Scopes             []string `json:"scopes"`
-	ClickToCallExample string   `json:"click_to_call_example"`
+	AuthMode           string            `json:"auth_mode"`
+	CalendarID         string            `json:"calendar_id"`
+	Scopes             []string          `json:"scopes"`
+	ClickToCallExample string            `json:"click_to_call_example"`
+	Subscription       subscriptionState `json:"subscription"`
 }
 
 func (s *Server) setupInfo(ctx context.Context) setupView {
@@ -61,6 +87,7 @@ func (s *Server) setupInfo(ctx context.Context) setupView {
 		CalendarID:         values["calendar_id"],
 		Scopes:             strings.Fields(GoogleScopes),
 		ClickToCallExample: clickToCallURL("+15555550100"),
+		Subscription:       s.subscriptionStateFor(ctx, values),
 	}
 }
 
@@ -85,10 +112,13 @@ func (s *Server) pageHealth(w http.ResponseWriter, r *http.Request) {
 		"LastError":             h.LastError,
 		"FailedEvents":          h.FailedEvents,
 		"SkippedVoiceImports":   h.SkippedVoiceImports,
+		"MeetSubscription":      h.MeetSubscription,
 	}))
 }
 
 // healthView is what the health tab shows; GET /api/health returns the same values.
+// The Meet subscription state is named apart from the Voice capture state, so the
+// two are never confused.
 type healthView struct {
 	VoiceCaptureAvailable bool       `json:"voice_capture_available"`
 	Message               string     `json:"message"`
@@ -98,6 +128,7 @@ type healthView struct {
 	SkippedVoiceImports   int        `json:"skipped_voice_imports"`
 	LastVoiceSyncAt       *time.Time `json:"last_voice_sync_at"`
 	LastMeetEventAt       *time.Time `json:"last_meet_event_at"`
+	MeetSubscription      string     `json:"meet_subscription"`
 }
 
 func (s *Server) healthInfo(r *http.Request) healthView {
@@ -120,10 +151,40 @@ func (s *Server) healthInfo(r *http.Request) healthView {
 	}
 	h.FailedEvents = s.healthCount(r, `SELECT count(*) FROM event_outbox WHERE failed`)
 	h.SkippedVoiceImports = s.healthCount(r, `SELECT count(*) FROM voice_imports WHERE skipped`)
+	h.MeetSubscription = s.meetSubscriptionLabel(r.Context())
 	return h
 }
 
+// meetSubscriptionLabel names the Meet subscription verification in the health tab's
+// own words, kept apart from the Voice capture state.
+func (s *Server) meetSubscriptionLabel(ctx context.Context) string {
+	if s.c.DB == nil {
+		return "not verified yet"
+	}
+	var status string
+	if err := s.c.DB.QueryRowContext(ctx, `SELECT status FROM subscription_setup_state WHERE id=$1`, one).Scan(&status); err != nil {
+		return "not verified yet"
+	}
+	switch status {
+	case subscriptionVerified:
+		return "verified"
+	case subscriptionIncomplete, subscriptionInvalid:
+		return "needs setup on the Google setup tab"
+	case subscriptionUnavailable:
+		return "Google could not be reached"
+	default:
+		return "not verified yet"
+	}
+}
+
 func (s *Server) render(w http.ResponseWriter, name string, data map[string]any) {
+	s.renderWithStatus(w, name, data, http.StatusOK)
+}
+
+// renderWithStatus draws a page with the given status, for form answers that carry a
+// result the firm must see: 200 on success, 422 on settings to fix, 502 on a failed
+// Google call — always as the page, never as raw JSON.
+func (s *Server) renderWithStatus(w http.ResponseWriter, name string, data map[string]any, code int) {
 	t := s.templates
 	if s.templateErr != nil {
 		http.Error(w, "template", http.StatusInternalServerError)
@@ -137,6 +198,7 @@ func (s *Server) render(w http.ResponseWriter, name string, data map[string]any)
 	data["Body"] = template.HTML(body.String())
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
 	_ = t.ExecuteTemplate(w, "layout", data)
 }
 
