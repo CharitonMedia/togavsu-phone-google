@@ -3,10 +3,14 @@ package acceptance
 import (
 	"context"
 	"encoding/json"
+	"html"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
+	phonegoogle "github.com/CharitonMedia/togavsu-phone-google"
 	"github.com/CharitonMedia/togavsu/pkg/modulekit/coretest"
 )
 
@@ -146,5 +150,99 @@ func TestHealthSeparatesMeetSubscriptionFromVoice(t *testing.T) {
 	if page.Code != http.StatusOK || !strings.Contains(page.Body, "Meet subscription: verified") ||
 		!strings.Contains(page.Body, "Voice capture isn't available") {
 		t.Fatalf("health tab: %s", page.Body)
+	}
+}
+
+// F05 end-to-end HTML form regression: submitting POST /setup/subscription for missing
+// configuration, invalid subscription, unexpected Google failure, and recovery always
+// answers with HTML (never raw JSON or provider bodies), preserves valid configured
+// fields, and persists status and next action across reload.
+func TestSetupSubscriptionFormErrorsPreserveFieldsAndNeverRenderJSON(t *testing.T) {
+	k := newKit(t)
+	token := k.ContextFor(coretest.Admin, phonegoogle.ID, "")
+	submitForm := func() coretest.Resp {
+		t.Helper()
+		page := k.Admin.Do("GET", phonegoogle.Prefix+"/setup", nil, "X-Togavsu-Context-Token", token)
+		if page.Code != http.StatusOK {
+			t.Fatalf("get setup: %d %s", page.Code, page.Body)
+		}
+		match := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page.Body)
+		if len(match) != 2 {
+			t.Fatalf("setup form CSRF token missing: %s", page.Body)
+		}
+		csrf := html.UnescapeString(match[1])
+		path := phonegoogle.Prefix + "/setup/subscription?" + url.Values{"context": {token}}.Encode()
+		return k.Admin.Do("POST", path, url.Values{"csrf": {csrf}}, "X-CSRF-Token", "")
+	}
+
+	// 1. Missing configuration: blank topic, valid target list preserved.
+	k.setSetting("workspace_events_topic", "")
+	k.setSetting("workspace_events_targets", `["//meet.googleapis.com/spaces/synthetic"]`)
+	missing := submitForm()
+	if missing.Code != http.StatusUnprocessableEntity || missing.JSON != nil {
+		t.Fatalf("missing config form: code=%d json=%v body=%s", missing.Code, missing.JSON, missing.Body)
+	}
+	for _, want := range []string{"Needs setup", "workspace_events_topic", "//meet.googleapis.com/spaces/synthetic", "Fill in the missing settings above"} {
+		if !strings.Contains(missing.Body, want) {
+			t.Fatalf("missing config form missing %q: %s", want, missing.Body)
+		}
+	}
+	reloaded := k.moduleDo("GET", "/setup", nil)
+	if reloaded.Code != http.StatusOK || !strings.Contains(reloaded.Body, "Needs setup") ||
+		!strings.Contains(reloaded.Body, "//meet.googleapis.com/spaces/synthetic") {
+		t.Fatalf("missing config reload: %d %s", reloaded.Code, reloaded.Body)
+	}
+
+	// 2. Invalid subscription: valid topic preserved, malformed targets explained.
+	k.setSetting("workspace_events_topic", "projects/synthetic/topics/meet")
+	k.setSetting("workspace_events_targets", "not-json")
+	invalid := submitForm()
+	if invalid.Code != http.StatusUnprocessableEntity || invalid.JSON != nil {
+		t.Fatalf("invalid config form: code=%d json=%v body=%s", invalid.Code, invalid.JSON, invalid.Body)
+	}
+	for _, want := range []string{"Needs a fix", "workspace_events_targets", "projects/synthetic/topics/meet", "Fix the listed settings above"} {
+		if !strings.Contains(invalid.Body, want) {
+			t.Fatalf("invalid config form missing %q: %s", want, invalid.Body)
+		}
+	}
+	reloaded = k.moduleDo("GET", "/setup", nil)
+	if reloaded.Code != http.StatusOK || !strings.Contains(reloaded.Body, "Needs a fix") ||
+		!strings.Contains(reloaded.Body, "projects/synthetic/topics/meet") {
+		t.Fatalf("invalid config reload: %d %s", reloaded.Code, reloaded.Body)
+	}
+
+	// 3. Unexpected Google failure: safe diagnostic ref shown, raw provider body never rendered.
+	k.setSetting("workspace_events_targets", `["//meet.googleapis.com/spaces/synthetic"]`)
+	k.fake.SetSubscriptionFailure(true)
+	failed := submitForm()
+	if failed.Code != http.StatusBadGateway || failed.JSON != nil {
+		t.Fatalf("upstream failure form: code=%d json=%v body=%s", failed.Code, failed.JSON, failed.Body)
+	}
+	if !strings.Contains(failed.Body, "Google could not be reached") || !strings.Contains(failed.Body, "pg-sub-") {
+		t.Fatalf("upstream failure form missing status or ref: %s", failed.Body)
+	}
+	if strings.Contains(failed.Body, "synthetic provider detail") {
+		t.Fatalf("upstream failure form leaked provider body: %s", failed.Body)
+	}
+	health := k.Tab(coretest.Admin, "phone-google", "health", "")
+	if health.Code != http.StatusOK || !strings.Contains(health.Body, "Meet subscription: Google could not be reached") ||
+		!strings.Contains(health.Body, "Voice capture isn't available") {
+		t.Fatalf("health during upstream failure: %s", health.Body)
+	}
+
+	// 4. Recovery: successful verification persists and clears prior failure state.
+	k.fake.SetSubscriptionFailure(false)
+	ok := submitForm()
+	if ok.Code != http.StatusOK || ok.JSON != nil {
+		t.Fatalf("recovery form: code=%d json=%v body=%s", ok.Code, ok.JSON, ok.Body)
+	}
+	if !strings.Contains(ok.Body, "Verified") || strings.Contains(ok.Body, "pg-sub-") {
+		t.Fatalf("recovery form did not clear failure: %s", ok.Body)
+	}
+	reloaded = k.moduleDo("GET", "/setup", nil)
+	if reloaded.Code != http.StatusOK || !strings.Contains(reloaded.Body, "Verified") ||
+		!strings.Contains(reloaded.Body, "projects/synthetic/topics/meet") ||
+		!strings.Contains(reloaded.Body, "//meet.googleapis.com/spaces/synthetic") {
+		t.Fatalf("recovery reload: %d %s", reloaded.Code, reloaded.Body)
 	}
 }
