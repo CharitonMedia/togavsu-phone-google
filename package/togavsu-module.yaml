@@ -157,6 +157,9 @@ help:
         before acknowledging them, then retries imports from storage. Push delivery verifies
         the Google OIDC identity forwarded by the declared core hook. Approve the
         webhooks:authorization permission and configure its audience and service account.
+        The **Google setup** tab reports the last Meet subscription verification, the
+        setup steps any setting still needs and the next action, and the **Google health**
+        tab names the Meet subscription state apart from Voice capture.
 
         Recording downloads require the core's response byte limit and read Drive size
         metadata before downloading. Base64 expansion and the response envelope count
@@ -185,8 +188,14 @@ help:
         or renew the Meet subscriptions. Configure the Pub/Sub topic, JSON target list and pull subscription
         in module settings; OIDC audience and service account apply only to push ingress. Every other endpoint requires a context token;
         setup, health, capture and subscription actions require admin. Subscription creation
-        returns validation_failed with "Meet subscription settings are incomplete" when
-        the topic or targets are blank; background capture stays quiet until configured.
+        returns validation_failed with "Meet subscription settings are incomplete" when the
+        topic or targets are blank, and with the field-level problems when a topic, the
+        JSON target list or a target entry is malformed. The setup tab shows the last
+        verification, its per-field setup steps and the next action, and GET /api/setup
+        returns the same under "subscription"; the health tab names the Meet subscription
+        state apart from Voice capture. An unexpected failure answers unavailable; the
+        setup tab then shows an opaque pg-sub-… reference to quote, which the module logs
+        server-side. Background capture stays quiet until configured.
         Screen layouts (admins, like the tabs): GET /api/layouts/{page} reads your
         arrangement of the setup or health tab. POST /api/layouts/{page}/panels/{panel}/{op}
         hides, shows or moves a panel (op is hide, show, up, down, side or main; send

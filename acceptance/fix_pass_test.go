@@ -578,7 +578,36 @@ func TestSetupSubscriptionFormCSRF(t *testing.T) {
 	if result.Code != http.StatusOK {
 		t.Fatalf("form: %d %s", result.Code, result.Body)
 	}
-	mustOK(t, result.Body)
+	// The form answers with the setup tab as HTML, never with raw JSON or a
+	// provider body.
+	if result.JSON != nil {
+		t.Fatalf("form answered JSON: %s", result.Body)
+	}
+	if !strings.Contains(result.Body, "Verified") {
+		t.Fatalf("form did not report the verified subscription: %s", result.Body)
+	}
+	// The verification persists across reloads, on the tab and in the JSON call.
+	reloaded := k.moduleDo("GET", "/setup", nil)
+	if reloaded.Code != http.StatusOK || !strings.Contains(reloaded.Body, "Verified") ||
+		!strings.Contains(reloaded.Body, "projects/synthetic/topics/meet") {
+		t.Fatalf("reloaded setup: %d %s", reloaded.Code, reloaded.Body)
+	}
+	api := k.moduleDo("GET", "/api/setup", nil)
+	var setup struct {
+		Subscription struct {
+			Status     string   `json:"status"`
+			NextAction string   `json:"next_action"`
+			Topic      string   `json:"topic"`
+			Targets    []string `json:"targets"`
+		} `json:"subscription"`
+	}
+	if api.Code != http.StatusOK || json.Unmarshal([]byte(api.Body), &setup) != nil ||
+		setup.Subscription.Status != "verified" ||
+		setup.Subscription.Topic != "projects/synthetic/topics/meet" ||
+		len(setup.Subscription.Targets) != 1 ||
+		setup.Subscription.NextAction == "" {
+		t.Fatalf("api setup parity: %d %s", api.Code, api.Body)
+	}
 }
 
 func TestFakeRejectsUnissuedBearer(t *testing.T) {

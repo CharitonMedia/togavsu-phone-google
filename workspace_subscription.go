@@ -24,39 +24,34 @@ var errSubscriptionIncomplete = errors.New("Meet subscription settings are incom
 var meetEventTypes = []string{"google.workspace.meet.conference.v2.started", "google.workspace.meet.conference.v2.ended", "google.workspace.meet.transcript.v2.fileGenerated", "google.workspace.meet.recording.v2.fileGenerated"}
 
 func (s *Server) setupSubscription(ctx context.Context, force bool) error {
+	_, _, err := s.setupSubscriptionChecked(ctx, force)
+	return err
+}
+
+func (s *Server) setupSubscriptionChecked(ctx context.Context, force bool) (string, string, error) {
 	s.subscriptionMu.Lock()
 	defer s.subscriptionMu.Unlock()
-	topic := strings.TrimSpace(s.setting(ctx, "workspace_events_topic"))
-	rawTargets := s.setting(ctx, "workspace_events_targets")
-	if topic == "" || strings.TrimSpace(rawTargets) == "" {
+	values, _ := s.settings(ctx)
+	topic := strings.TrimSpace(values[topicSetting])
+	rawTargets := strings.TrimSpace(values[targetsSetting])
+	issues, targets, incomplete := checkSubscriptionSettings(topic, rawTargets)
+	if len(issues) > zero {
 		if force {
-			return errSubscriptionIncomplete
+			return topic, rawTargets, &subscriptionValidationError{incomplete: incomplete, issues: issues}
 		}
-		return nil
-	}
-	var targets []string
-	if json.Unmarshal([]byte(rawTargets), &targets) != nil {
-		return fmt.Errorf("Workspace target list is invalid")
-	}
-	if len(targets) == zero {
-		if force {
-			return errSubscriptionIncomplete
+		if incomplete {
+			// Unconfigured capture stays quiet until the firm configures it.
+			return topic, rawTargets, nil
 		}
-		return nil
+		return topic, rawTargets, fmt.Errorf("Meet subscription settings are invalid")
 	}
 	var firstErr error
 	for _, target := range targets {
-		if target == "" {
-			if firstErr == nil {
-				firstErr = fmt.Errorf("Workspace target is empty")
-			}
-			continue
-		}
-		if err := s.setupTarget(ctx, topic, target, force); err != nil && firstErr == nil {
+		if err := s.setupTarget(ctx, topic, strings.TrimSpace(target), force); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
-	return firstErr
+	return topic, rawTargets, firstErr
 }
 func (s *Server) setupTarget(ctx context.Context, topic, target string, force bool) error {
 	var name string
@@ -167,10 +162,22 @@ func (g *googleClient) findSubscription(ctx context.Context, target string) (str
 		query.Set("pageToken", list.NextPageToken)
 	}
 }
+
+// runSubscription is the shared verification path of the setup form and the JSON
+// call: it runs the subscription setup and persists the result for the setup tab,
+// the health tab and GET /api/setup.
+func (s *Server) runSubscription(ctx context.Context) error {
+	topic, rawTargets, err := s.setupSubscriptionChecked(ctx, true)
+	s.saveSubscriptionState(ctx, topic, rawTargets, err)
+	return err
+}
+
 func (s *Server) apiSubscription(w http.ResponseWriter, r *http.Request) {
-	if err := s.setupSubscription(r.Context(), true); err != nil {
-		if errors.Is(err, errSubscriptionIncomplete) {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"code": "validation_failed", "message": errSubscriptionIncomplete.Error()})
+	err := s.runSubscription(r.Context())
+	if err != nil {
+		var v *subscriptionValidationError
+		if errors.As(err, &v) {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"code": "validation_failed", "message": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusBadGateway, map[string]string{"code": "unavailable", "message": "Workspace subscription could not be configured"})

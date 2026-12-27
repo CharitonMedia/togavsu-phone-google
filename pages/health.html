@@ -18,6 +18,7 @@
   <p>Skipped Voice imports: {{.SkippedVoiceImports}}</p>
   <p>Last Voice sync: {{.LastVoiceSync}}</p>
   <p>Last Meet event: {{.LastMeetEvent}}</p>
+  <p>Meet subscription: {{.MeetSubscription}}</p>
 {{end}}
 
 {{define "health.error"}}{{if .LastError}}<p class="err">Last error: {{.LastError}}</p>{{end}}{{end}}

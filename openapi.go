@@ -26,14 +26,23 @@ func object(required []string, props map[string]any) map[string]any {
 var (
 	okSchema = object([]string{"ok"}, map[string]any{"ok": map[string]any{"type": "boolean"}})
 
-	setupSchema = object([]string{"auth_mode", "calendar_id", "scopes", "click_to_call_example"}, map[string]any{
+	setupSchema = object([]string{"auth_mode", "calendar_id", "scopes", "click_to_call_example", "subscription"}, map[string]any{
 		"auth_mode":             str("Google sign-in mode: service_account or oauth"),
 		"calendar_id":           str("Google Calendar that gets Meet conference data"),
 		"scopes":                map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Google scopes the firm grants"},
 		"click_to_call_example": str("Sample Google Voice click-to-call address"),
+		"subscription": object([]string{"status", "issues", "next_action"}, map[string]any{
+			"status":      str("Meet subscription verification: unverified, verified, incomplete, invalid or unavailable"),
+			"issues":      map[string]any{"type": "array", "description": "Field-level setup steps for the last verification", "items": object([]string{"field", "message", "step"}, map[string]any{"field": str("The module setting the problem names"), "message": str("What is wrong, in plain words"), "step": str("The setup step that fixes it")})},
+			"next_action": str("What to do next after the last verification"),
+			"ref":         str("Diagnostic reference to quote when Google could not be reached; absent otherwise"),
+			"checked_at":  map[string]any{"type": "string", "format": "date-time", "nullable": true, "description": "When the last verification ran, or null if never"},
+			"topic":       str("The Pub/Sub topic setting the last verification covered"),
+			"targets":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The target resources the last verification covered"},
+		}),
 	})
 
-	healthSchema = object([]string{"voice_capture_available", "message", "last_error", "click_to_call", "failed_events", "skipped_voice_imports", "last_voice_sync_at", "last_meet_event_at"}, map[string]any{
+	healthSchema = object([]string{"voice_capture_available", "message", "last_error", "click_to_call", "failed_events", "skipped_voice_imports", "last_voice_sync_at", "last_meet_event_at", "meet_subscription"}, map[string]any{
 		"voice_capture_available": map[string]any{"type": "boolean", "description": "True when Google Voice log events can be imported as calls"},
 		"message":                 str("Plain words on Voice capture"),
 		"last_error":              str("Last capture error, or empty"),
@@ -42,6 +51,7 @@ var (
 		"skipped_voice_imports":   map[string]any{"type": "integer", "description": "Voice log events that were not calls"},
 		"last_voice_sync_at":      map[string]any{"type": "string", "format": "date-time", "nullable": true, "description": "Last Voice sync, or null if never"},
 		"last_meet_event_at":      map[string]any{"type": "string", "format": "date-time", "nullable": true, "description": "Last Meet event, or null if never"},
+		"meet_subscription":       str("Plain words on the Meet subscription verification, kept apart from Voice capture"),
 	})
 
 	clickToCallSchema = object([]string{"url", "to_e164"}, map[string]any{

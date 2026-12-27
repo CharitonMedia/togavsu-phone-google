@@ -24,6 +24,22 @@
 <p>Admins create or renew the Meet subscription with POST /m/phone-google/api/subscription. Configure the Pub/Sub topic, JSON list of target resources and pull subscription in module settings. Grant the Google identity Pub/Sub Subscriber access. Each target gets its own subscription. OIDC audience and service account settings apply to push ingress.</p>
 <p>Workspace capture uses authenticated Pub/Sub pull and acknowledges only stored messages. Push delivery verifies the Google OIDC identity forwarded by the core. Voice capture is automatically detected; unavailable editions remain click-to-call only.</p>
 <p>Recording downloads check Drive file size against the core’s response byte limit before fetching bytes. Oversized recordings return too_large; an unreadable limit returns unavailable.</p>
+<div class="pg-sub">
+  <p>Meet subscription: <strong>{{.Subscription.StatusLabel}}</strong> (last checked {{.Subscription.CheckedAtLabel}})</p>
+  {{if .Subscription.Issues}}
+  <ul>
+    {{range .Subscription.Issues}}<li><strong>{{.Field}}</strong>: {{.Message}} {{.Step}}</li>{{end}}
+  </ul>
+  {{end}}
+  <p>Next: {{.Subscription.NextAction}}</p>
+  {{if .Subscription.Ref}}<p>Reference: {{.Subscription.Ref}}</p>{{end}}
+  <p>Pub/Sub topic: <strong>{{if .Subscription.Topic}}{{.Subscription.Topic}}{{else}}not set{{end}}</strong></p>
+  <p>Target resources:</p>
+  <ul>
+    {{range .Subscription.Targets}}<li>{{.}}</li>{{end}}
+    {{if not .Subscription.Targets}}<li>none — the list is not set or is not a JSON list of strings</li>{{end}}
+  </ul>
+</div>
 <form method="post" action="{{.SubscriptionAction}}">
  <input type="hidden" name="csrf" value="{{.CSRF}}">
  <button type="submit">Create or renew Meet subscription</button>

@@ -30,7 +30,7 @@ type queryParam struct {
 func (s *Server) routes() []route {
 	return append([]route{
 		{Method: http.MethodGet, Path: "/setup", Summary: "Setup tab", handler: s.pageSetup, Admin: true},
-		{Method: http.MethodPost, Path: "/setup/subscription", Summary: "Configure Workspace subscription", handler: s.apiSubscription, Admin: true},
+		{Method: http.MethodPost, Path: "/setup/subscription", Summary: "Configure Workspace subscription", handler: s.pageSubscription, Admin: true},
 		{Method: http.MethodGet, Path: "/health", Summary: "Health tab", handler: s.pageHealth, Admin: true},
 		{Method: http.MethodGet, Path: "/api/openapi.json", Summary: "OpenAPI document", handler: s.openapi},
 		{Method: http.MethodGet, Path: "/api/setup", Summary: "Google sign-in mode, calendar, and scopes shown on the setup tab", handler: s.apiSetup,
