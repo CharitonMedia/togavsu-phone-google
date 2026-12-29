@@ -118,59 +118,132 @@ help:
   pages:
     - id: overview
       title: Google Voice and Meet
-      keywords: [google, meet, voice, phone, meeting]
+      keywords: [google, google meet, google voice, meet, voice, phone, meeting, gmail, workspace, meeting recording, meeting transcript, voicemail, google drive recording, summary, calls from google]
       covers: [/modules/phone-google/tabs/setup, /modules/phone-google/tabs/health]
       body: |
-        Connects Google Meet and Google Voice to the phone module.
+        ### What Google Voice and Meet does
+        This module connects the firm's Google Workspace to [Phone and meetings](/modules/phone/tabs/calls). With it, you can:
 
-        Each person can arrange the **Google setup** and **Google health** tabs with
-        **Customize**: move, hide or show panels, and save setups.
+        - Click a number in Togavsu and place the call in Google Voice.
+        - Make a Google Meet link for a calendar event.
+        - Have Meet recordings and transcripts filed on the matter.
+        - See Google Voice calls on the matter, if the firm's Google edition shares its Voice log.
 
-        **Sign-in:** a service account with domain-wide delegation, or OAuth for the firm
-        admin, entered in the core's settings for this module. **Google setup** shows the
-        sign-in mode in use and lists the scopes the firm grants.
+        You won't work in this module day to day. Calls and meetings show up on the **Calls** page and on each matter's Calls and meetings tab. The Google setup and Google health tabs are for admins only.
 
-        **Meet:** create meeting link adds Meet conference data to the booking's Google
-        Calendar entry and returns the join address. Conference records, participants,
-        recordings and transcripts come from the Meet REST API; new-record notices come
-        from the Workspace Events API. Each becomes a meetings.provider.v1 event.
+        ### What comes in from Google Meet
+        After a meeting ends, Google reports it, and the module passes it to Phone. The recording comes from Google Drive, and the transcript comes once Google has finished writing it. Either can take a while. Both are filed on the matter once Phone knows which matter the meeting belongs to.
 
-        **Voice:** when the firm's Google edition exposes Voice log events on the Admin
-        Reports API (`applicationName=voice`), those become call.completed and
-        voicemail.ready events. There is no embedded softphone — Google offers none to
-        third parties. If Voice log events are not available, Voice in 1.0.0 is
-        click-to-call only and the health tab says so.
+        - Google has a recording or transcript only if it was turned on for that meeting. Togavsu can't turn it on.
+        - Google sends no written summary, so none is filed.
+        - A meeting that nobody booked through Togavsu arrives with no topic and no known host. It may wait on the **Calls** page for someone to pick its matter.
 
-        **Calling:** **Call** in Phone shows a link that opens Google Voice with the number
-        filled in. The person places the call there. Three limits apply:
+        ### What comes in from Google Voice
+        Togavsu gets Voice calls from Google's activity log. Placed, received, and missed calls come in, and so do voicemails. Each shows the number and the time, and Phone matches it to a contact and a matter.
 
-        - The person must be signed in to the Google account that has Voice, in the same
-          browser. The link opens the first signed-in account.
-        - Togavsu can't tell whether the call was placed. The call appears when Google's
-          Voice log reports it, and only where the firm's Google edition provides that log.
-        - After this version is installed, the module sends every event it has already
-          sent once more, because an earlier Phone module refused them. Older calls can
-          appear in triage together. Install the fixed Phone module first.
+        The log holds no sound. A Google Voice voicemail shows in Togavsu with no recording and no transcript, so listen to it in Google Voice. Recordings of Voice calls don't come in either.
 
-        Configure a Pub/Sub pull subscription on the Workspace Events topic and grant
-        the Google identity Pub/Sub Subscriber access. Capture pulls and stores messages
-        before acknowledging them, then retries imports from storage. Push delivery verifies
-        the Google OIDC identity forwarded by the declared core hook. Approve the
-        webhooks:authorization permission and configure its audience and service account.
-        The **Google setup** tab reports the last Meet subscription verification, the
-        setup steps any setting still needs and the next action, and the **Google health**
-        tab names the Meet subscription state apart from Voice capture.
+        Not every Google edition shares this log. Without it, you can still click to call, but no Voice calls appear in Togavsu. An admin can check on the **Google health** tab.
 
-        Recording downloads require the core's response byte limit and read Drive size
-        metadata before downloading. Base64 expansion and the response envelope count
-        toward that limit: oversized recordings return too_large without downloading;
-        an unreadable limit returns unavailable. Contract events target the linked
-        phone_consumer_id module setting (default phone).
-        Meet does not expose an ad hoc organizer: unbooked meetings use an unknown host
-        and meeting type other. Booked meetings use the saved host and topic.
+        ### Why a Meet recording didn't show up in Togavsu
+        - The meeting ended a short while ago. Google needs time to finish the file.
+        - Nobody recorded the meeting.
+        - The meeting has no matter yet. Assign it on the [Calls](/modules/phone/tabs/calls) page.
+        - The recording is too large. Togavsu limits how big a file one module can hand to another, and a long recording can go over it. Download it from Google Drive and upload it to the matter's files yourself.
+        - Google isn't sending notices. An admin checks **Meet subscription** on the **Google health** tab.
 
-        Every screen action is also a JSON endpoint under `/m/phone-google/api/`,
-        described at `/m/phone-google/api/openapi.json`.
+        ### Older calls appeared in triage after an update
+        After this version is installed, the module sends every event it has already sent once more, because an earlier Phone module refused them. Older calls can then show up in triage together. It happens once.
+
+        Install the current Phone module first. Then work through the calls on the [Calls](/modules/phone/tabs/calls) page: assign the ones that belong to clients, and click **Dismiss** on the rest.
+    - id: calling
+      title: Calling with Google Voice
+      keywords: [google voice call, dial google voice, call with google, wrong google account, voice opens wrong account, softphone, call link, no call log, call not showing, place a call]
+      covers: []
+      body: |
+        ### Place a call with Google Voice
+        1. On a contact, click **Call** beside the number, or use **Click to call** on a matter.
+        2. Pick the matter if you're asked, and click the call button.
+        3. Click the link that says "Open your phone app to call". Google Voice opens in your browser with the number filled in.
+        4. Place the call there.
+
+        There's no Google phone inside Togavsu, because Google doesn't offer one to other programs. Togavsu can't tell whether you placed the call. It shows up on the matter when Google's Voice log reports it.
+
+        ### Google Voice opens the wrong account or won't call
+        The link opens the first Google account you signed in to in that browser. If that's your personal account, or one without Voice, the call won't go out from the firm's number.
+
+        Sign out of all your Google accounts in that browser, then sign in to your firm account first. Another way is to keep a separate browser profile for work and use Togavsu there. If Google says you have no Voice number, the person who runs your Google Workspace has to give you one.
+    - id: setup
+      title: Google setup
+      keywords: [google setup, connect google, service account, oauth, domain-wide delegation, impersonate, scopes, pub/sub, meet subscription, workspace events, json key, refresh token, target resources, needs setup, google sign-in settings are incomplete]
+      covers: [/modules/phone-google/tabs/setup]
+      body: |
+        ### Connect Google to Togavsu
+        This is for admins, and some steps need a Google Workspace admin.
+
+        1. On [Administrative > Modules and marketplace](/admin?tab=modules), install Google Voice and Meet and find its card.
+        2. Fill in the Google sign-in settings on the card and click Save settings.
+        3. Open the [Google setup](/modules/phone-google/tabs/setup) tab and grant each address listed under **Scopes** in Google.
+        4. Set up Meet notices, so that recordings and transcripts come in.
+        5. Under Module service contracts on Modules and marketplace, click **Link** on the rows that join Phone and Google.
+        6. On the Phone admin tab, connect each person to their Google account.
+
+        ### Choose how Togavsu signs in to Google
+        Set this on the module's card on [Administrative > Modules and marketplace](/admin?tab=modules). **Google sign-in mode** has two choices:
+
+        - service_account, the standard one. Fill in **Service account JSON key** and **Workspace user to impersonate (domain-wide delegation)**. A Google Workspace admin has to give the service account domain-wide delegation for the listed scopes.
+        - oauth. Fill in **OAuth client id**, **OAuth client secret**, and **OAuth refresh token**.
+
+        "Google sign-in settings are incomplete" means one of those is still blank. The **Google sign-in** panel on the Google setup tab shows the mode in use, but never the key.
+
+        ### Get Meet recordings and transcripts to come in
+        Google tells Togavsu about finished meetings through a Google Cloud service called Pub/Sub. On the module's card, on [Administrative > Modules and marketplace](/admin?tab=modules):
+
+        1. Fill in **Pub/Sub topic (projects/project/topics/topic)** and **Pub/Sub pull subscription (projects/project/subscriptions/subscription)**.
+        2. Fill in **Meet target resources as a JSON list (spaces or Cloud Identity users)**. It looks like `["//cloudidentity.googleapis.com/users/ID"]`, with one entry for each person whose meetings you want.
+        3. In Google Cloud, give the module's Google identity the Pub/Sub Subscriber role.
+        4. On the [Google setup](/modules/phone-google/tabs/setup) tab, click **Create or renew Meet subscription**.
+
+        Read the line that starts with Next on that tab. It says what's still missing. After that, the module renews the subscription by itself.
+
+        ### What the Meet subscription status means on Google setup
+        - **Verified:** Google accepted it. Finished meetings will come in.
+        - **Not verified yet:** nobody has clicked **Create or renew Meet subscription**.
+        - **Needs setup:** a setting is blank. The list on the tab names it.
+        - **Needs a fix:** a setting is written the wrong way. The list says what to change.
+        - **Google could not be reached:** Google didn't answer, or it refused. Check that every scope and the Pub/Sub Subscriber role are granted, then try again.
+
+        If a Reference that starts with pg-sub shows, include it when you ask for support. If you change a setting later, click the button again, because the old check no longer covers it.
+
+        ### Pick the calendar that Meet links are made on
+        When someone makes a Meet link in Togavsu, the module adds an entry to a Google Calendar, because that's how Google makes one. **Google Calendar id for Meet conference data** says which calendar. It starts as primary, the main calendar of the Google account Togavsu signs in as.
+
+        **Default meeting duration in minutes** starts at 30. Both are on the module's card on [Administrative > Modules and marketplace](/admin?tab=modules). To keep client meetings off someone's own calendar, make a separate Google calendar and enter its id.
+    - id: health
+      title: Google health
+      keywords: [google health, voice capture, voice sync, failed deliveries, skipped voice imports, last error, no calls from google, meet events, voice log, admin reports, google not working]
+      covers: [/modules/phone-google/tabs/health]
+      body: |
+        ### Read the Google health tab
+        The [Google health](/modules/phone-google/tabs/health) tab is for admins. It shows:
+
+        - **Voice capture:** whether Google shares the firm's Voice log.
+        - **Failed event deliveries:** calls and meetings the module couldn't hand to Phone.
+        - **Skipped Voice imports:** entries in Google's log that weren't calls or voicemails, such as a changed setting. These are normal.
+        - **Last Voice sync** and **Last Meet event:** when each last worked.
+        - **Meet subscription:** the same status the Google setup tab shows.
+        - **Last error:** Google's most recent complaint, if there is one.
+
+        ### Voice capture isn't available
+        This line on the [Google health](/modules/phone-google/tabs/health) tab means Google refused to share the Voice log. Either the firm's Google edition doesn't include it, or the Google sign-in lacks permission to read reports.
+
+        First, open the **Google setup** tab and check that every address under **Scopes** is granted in Google. In service account mode, the person being impersonated needs the right to read reports in Google. If it still says no, the edition doesn't offer it. Calling still works, but calls won't show in Togavsu by themselves.
+
+        ### Calls or meetings stopped coming in from Google
+        1. Open the [Google health](/modules/phone-google/tabs/health) tab and read **Last error**. A sign-in problem there means the key or token on the module's card needs replacing.
+        2. If **Failed event deliveries** is above zero, check on [Administrative > Modules and marketplace](/admin?tab=modules) that Phone is on and still linked to Google.
+        3. For meetings, open the **Google setup** tab and click **Create or renew Meet subscription**.
+        4. For Voice calls, wait a few minutes. Google's log runs behind, and the module looks back an hour each time so that late entries still come in.
     - id: agents
       title: Agent endpoints
       keywords: [api, agent, openapi]
